@@ -4,4 +4,5 @@
     <string name="widget_grades_description">Toont je nieuwste cijfers en gewogen gemiddelde op je startscherm.</string>
     <string name="widget_homework_description">Toont je openstaande huiswerk en aankomende toetsen op je startscherm.</string>
     <string name="widget_rooster_bus_description">Toont je volgende les, lokaal en live OVapi-bustijd op één widget.</string>
+    <string name="widget_jumbo_card_description">Toont je uitgesneden Jumbo Plus kaart code direct op je startscherm en opent de pas-editor.</string>
 </resources>

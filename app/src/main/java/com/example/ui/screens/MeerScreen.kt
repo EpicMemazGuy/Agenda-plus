@@ -181,6 +181,10 @@ fun MeerScreen(
     onSetLessonDndConfig: (LessonDndConfig) -> Unit = {},
     hapticsEnabled: Boolean = true,
     onSetHapticsEnabled: (Boolean) -> Unit = {},
+    jumboCardConfig: JumboCardConfig = JumboCardConfig(),
+    onImportJumboCardScreenshot: (Uri) -> Result<android.graphics.Bitmap> = { Result.failure(UnsupportedOperationException()) },
+    onSaveJumboCardCrop: (Float, Float, Float, Float, String) -> Result<android.graphics.Bitmap> = { _, _, _, _, _ -> Result.failure(UnsupportedOperationException()) },
+    onDeleteJumboCard: () -> Unit = {},
     onLoginRequested: () -> Unit = {},
     onHeaderCollapsedChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
@@ -514,6 +518,21 @@ fun MeerScreen(
                         )
                     }
 
+                    item(key = "meer_jumbo_kaart") {
+                        MeerMenuTile(
+                            title = "Jumbo Plus kaart",
+                            subtitle = if (jumboCardConfig.hasCard) {
+                                "Pas opgeslagen • Tik om code te tonen"
+                            } else {
+                                "Upload screenshot & selecteer barcode/QR voor widget"
+                            },
+                            icon = Icons.Default.QrCode2,
+                            badgeText = if (jumboCardConfig.hasCard) "ACTIEF" else null,
+                            onClick = { onSelectSection(MeerSection.JUMBO_KAART) },
+                            tag = "meer_tile_jumbo_kaart"
+                        )
+                    }
+
                     item(key = "meer_vandaag_customize") {
                         MeerMenuTile(
                             title = "Vandaag, Bustijd & Schoolnavigatie",
@@ -692,6 +711,15 @@ fun MeerScreen(
                     appointments = appointments,
                     onUpdateConfig = onSetLessonDndConfig,
                     onBack = { onSelectSection(MeerSection.HOME) }
+                )
+            }
+
+            MeerSection.JUMBO_KAART -> {
+                JumboCardScreen(
+                    cardConfig = jumboCardConfig,
+                    onImportScreenshot = onImportJumboCardScreenshot,
+                    onSaveCrop = onSaveJumboCardCrop,
+                    onDeleteCard = onDeleteJumboCard
                 )
             }
 

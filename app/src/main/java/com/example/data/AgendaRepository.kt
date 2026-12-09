@@ -1,6 +1,8 @@
 package com.example.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
 import com.example.automation.CalendarBridgeManager
 import com.example.automation.LessonDndScheduler
 import com.example.data.db.AgendaDatabase
@@ -25,6 +27,7 @@ import com.example.services.SyncManager
 import com.example.services.SyncSourceOverride
 import com.example.util.LauncherIconManager
 import com.example.util.NetworkStatusHelper
+import com.example.widget.JumboCardWidgetProvider
 import com.example.widget.WidgetUpdater
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
@@ -221,6 +224,9 @@ class AgendaRepository(private val context: Context? = null) {
 
     private val _calendarSyncStatusMessage = MutableStateFlow<String?>(null)
     val calendarSyncStatusMessage: StateFlow<String?> = _calendarSyncStatusMessage.asStateFlow()
+
+    private val _jumboCardConfig = MutableStateFlow(prefs?.getJumboCardConfig() ?: JumboCardConfig())
+    val jumboCardConfig: StateFlow<JumboCardConfig> = _jumboCardConfig.asStateFlow()
 
     private val _eloUrl = MutableStateFlow(prefs?.getEloUrl() ?: AppPreferencesStore.DEFAULT_ELO_URL)
     val eloUrl: StateFlow<String> = _eloUrl.asStateFlow()
@@ -1669,6 +1675,40 @@ class AgendaRepository(private val context: Context? = null) {
             SyncManager.recordMergedHash(ctx)
         }
         return true
+    }
+
+    fun importJumboCardScreenshot(uri: Uri): Result<Bitmap> {
+        val ctx = context ?: return Result.failure(IllegalStateException("Context ontbreekt"))
+        return JumboCardStore.importScreenshotFromUri(ctx, uri)
+    }
+
+    fun saveJumboCardCrop(
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        cardTitle: String = "Jumbo Plus kaart"
+    ): Result<Bitmap> {
+        val ctx = context ?: return Result.failure(IllegalStateException("Context ontbreekt"))
+        return JumboCardStore.saveCropSelection(ctx, left, top, right, bottom, cardTitle).onSuccess {
+            _jumboCardConfig.value = prefs?.getJumboCardConfig() ?: JumboCardConfig(
+                hasCard = true,
+                cropLeft = left,
+                cropTop = top,
+                cropRight = right,
+                cropBottom = bottom,
+                updatedAtMs = System.currentTimeMillis(),
+                cardTitle = cardTitle
+            )
+            JumboCardWidgetProvider.updateAllWidgets(ctx)
+        }
+    }
+
+    fun deleteJumboCard() {
+        val ctx = context ?: return
+        JumboCardStore.deleteCard(ctx)
+        _jumboCardConfig.value = JumboCardConfig()
+        JumboCardWidgetProvider.updateAllWidgets(ctx)
     }
 
     fun resetAppAndLogout() {

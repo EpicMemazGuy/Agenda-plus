@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity() {
     private var pendingIdToken: String? = null
     private var deepLinkTriggered by mutableStateOf(0)
     private var pendingWidgetTab by mutableStateOf<AppTab?>(null)
+    private var pendingWidgetMeerSection by mutableStateOf<MeerSection?>(null)
     private var pendingGapShareUri by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -108,9 +109,17 @@ class MainActivity : ComponentActivity() {
                 metroAccent = metroAccent,
                 axolaCustomTheme = axolaCustomTheme
             ) {
-                LaunchedEffect(pendingWidgetTab) {
-                    pendingWidgetTab?.let { tab ->
-                        viewModel.selectTab(tab)
+                LaunchedEffect(pendingWidgetTab, pendingWidgetMeerSection) {
+                    val requestedSection = pendingWidgetMeerSection
+                    val requestedTab = pendingWidgetTab
+                    if (requestedSection != null) {
+                        viewModel.skipMagisterLogin()
+                        viewModel.selectMeerSection(requestedSection)
+                        viewModel.selectTab(AppTab.MEER)
+                        pendingWidgetMeerSection = null
+                        pendingWidgetTab = null
+                    } else if (requestedTab != null) {
+                        viewModel.selectTab(requestedTab)
                         pendingWidgetTab = null
                     }
                 }
@@ -143,6 +152,10 @@ class MainActivity : ComponentActivity() {
         val requestedTabName = intent?.getStringExtra(WidgetUpdater.EXTRA_OPEN_TAB)
         if (!requestedTabName.isNullOrBlank()) {
             pendingWidgetTab = runCatching { AppTab.valueOf(requestedTabName) }.getOrNull()
+        }
+        val requestedMeerSectionName = intent?.getStringExtra(WidgetUpdater.EXTRA_OPEN_MEER_SECTION)
+        if (!requestedMeerSectionName.isNullOrBlank()) {
+            pendingWidgetMeerSection = runCatching { MeerSection.valueOf(requestedMeerSectionName) }.getOrNull()
         }
         val uri: Uri = intent?.data ?: return
         val scheme = uri.scheme
@@ -188,6 +201,7 @@ fun AgendaPlusApp(
     val calendarBridgeConfig by viewModel.calendarBridgeConfig.collectAsStateWithLifecycle()
     val lessonDndConfig by viewModel.lessonDndConfig.collectAsStateWithLifecycle()
     val calendarSyncStatusMessage by viewModel.calendarSyncStatusMessage.collectAsStateWithLifecycle()
+    val jumboCardConfig by viewModel.jumboCardConfig.collectAsStateWithLifecycle()
     val subjectCustomizations by viewModel.subjectCustomizations.collectAsStateWithLifecycle()
     val smartDefaultNamesEnabled by viewModel.smartDefaultNamesEnabled.collectAsStateWithLifecycle()
     val useSubjectColorsForMetroTiles by viewModel.useSubjectColorsForMetroTiles.collectAsStateWithLifecycle()
@@ -410,6 +424,7 @@ fun AgendaPlusApp(
                 when {
                     currentTab == AppTab.MEER && currentMeerSection == MeerSection.INSTELLINGEN -> "Instellingen"
                     currentTab == AppTab.MEER && currentMeerSection == MeerSection.VAKKEN -> "Vakken"
+                    currentTab == AppTab.MEER && currentMeerSection == MeerSection.JUMBO_KAART -> "Jumbo Plus kaart"
                     currentTab == AppTab.ROOSTER && roosterViewMode == 3 -> "Toetsen"
                     else -> currentTab.title
                 }
@@ -748,6 +763,10 @@ fun AgendaPlusApp(
                             onSetLessonDndConfig = { viewModel.setLessonDndConfig(it) },
                             hapticsEnabled = hapticsEnabled,
                             onSetHapticsEnabled = { viewModel.setHapticsEnabled(it) },
+                            jumboCardConfig = jumboCardConfig,
+                            onImportJumboCardScreenshot = { uri -> viewModel.importJumboCardScreenshot(uri) },
+                            onSaveJumboCardCrop = { l, t, r, b, title -> viewModel.saveJumboCardCrop(l, t, r, b, title) },
+                            onDeleteJumboCard = { viewModel.deleteJumboCard() },
                             onLoginRequested = {
                                 viewModel.selectProviderAndOpenLogin(com.example.model.SchoolProvider.MAGISTER)
                             },

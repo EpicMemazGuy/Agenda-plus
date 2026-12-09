@@ -224,6 +224,43 @@ class AppPreferencesStore(context: Context) {
         prefs.edit().putString(KEY_SUBJECT_CUSTOMIZATIONS_JSON, json.toString()).apply()
     }
 
+    fun getJumboCardConfig(): JumboCardConfig {
+        val raw = prefs.getString(KEY_JUMBO_CARD_JSON, null) ?: return JumboCardConfig()
+        return runCatching {
+            val o = JSONObject(raw)
+            val left = o.optDouble("cropLeft", 0.08).toFloat().coerceIn(0f, 0.92f)
+            val top = o.optDouble("cropTop", 0.30).toFloat().coerceIn(0f, 0.92f)
+            val right = o.optDouble("cropRight", 0.92).toFloat().coerceIn((left + 0.08f).coerceAtMost(1f), 1f)
+            val bottom = o.optDouble("cropBottom", 0.70).toFloat().coerceIn((top + 0.08f).coerceAtMost(1f), 1f)
+            JumboCardConfig(
+                hasCard = o.optBoolean("hasCard", false),
+                cropLeft = left,
+                cropTop = top,
+                cropRight = right,
+                cropBottom = bottom,
+                updatedAtMs = o.optLong("updatedAtMs", 0L),
+                cardTitle = o.optString("cardTitle", "Jumbo Plus kaart").ifBlank { "Jumbo Plus kaart" }
+            )
+        }.getOrDefault(JumboCardConfig())
+    }
+
+    fun saveJumboCardConfig(config: JumboCardConfig) {
+        val left = config.cropLeft.coerceIn(0f, 0.92f)
+        val top = config.cropTop.coerceIn(0f, 0.92f)
+        val right = config.cropRight.coerceIn((left + 0.08f).coerceAtMost(1f), 1f)
+        val bottom = config.cropBottom.coerceIn((top + 0.08f).coerceAtMost(1f), 1f)
+        val json = JSONObject().apply {
+            put("hasCard", config.hasCard)
+            put("cropLeft", left.toDouble())
+            put("cropTop", top.toDouble())
+            put("cropRight", right.toDouble())
+            put("cropBottom", bottom.toDouble())
+            put("updatedAtMs", config.updatedAtMs)
+            put("cardTitle", config.cardTitle.trim().ifBlank { "Jumbo Plus kaart" })
+        }
+        prefs.edit().putString(KEY_JUMBO_CARD_JSON, json.toString()).apply()
+    }
+
     fun getEloUrl(): String =
         prefs.getString(KEY_ELO_URL, DEFAULT_ELO_URL)?.takeIf { it.isNotBlank() } ?: DEFAULT_ELO_URL
 
@@ -1774,6 +1811,7 @@ class AppPreferencesStore(context: Context) {
         private const val KEY_LESSON_DND_APPLIED = "lesson_dnd_applied"
         private const val KEY_LESSON_DND_PREV_RINGER = "lesson_dnd_prev_ringer"
         private const val KEY_LESSON_DND_PREV_FILTER = "lesson_dnd_prev_filter"
+        private const val KEY_JUMBO_CARD_JSON = "jumbo_card_json"
         const val DEFAULT_ELO_URL = "https://www.itslearning.com"
 
         fun splitToetsstofIntoTopics(rawText: String, subject: String = "", fallbackTitle: String = ""): List<TestPrepSubtopic> {

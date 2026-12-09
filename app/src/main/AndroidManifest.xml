@@ -155,6 +155,20 @@
                 android:resource="@xml/rooster_bus_widget_info" />
         </receiver>
 
+        <!-- Home Screen Widget 5: Jumbo Plus kaart -->
+        <receiver
+            android:name=".widget.JumboCardWidgetProvider"
+            android:exported="true"
+            android:label="Jumbo Plus kaart">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.widget.ACTION_REFRESH_JUMBO_CARD" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/jumbo_card_widget_info" />
+        </receiver>
+
         <!-- Background Schedule Monitor for Uitval, Grade & Test Notifications -->
         <service
             android:name=".notifications.ScheduleMonitorJobService"

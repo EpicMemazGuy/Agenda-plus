@@ -2,10 +2,14 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import com.example.automation.CalendarBridgeManager
 import com.example.automation.IcsScope
 import com.example.automation.LessonDndScheduler
 import com.example.data.AppPreferencesStore
+import com.example.data.JumboCardStore
 import com.example.model.Appointment
 import com.example.model.AppThemeStyle
 import com.example.model.AxolaBackgroundStyle
@@ -15,12 +19,14 @@ import com.example.model.AxolaTypographyStyle
 import com.example.model.CalendarBridgeConfig
 import com.example.model.GradeItem
 import com.example.model.HomeworkTask
+import com.example.model.JumboCardConfig
 import com.example.model.LessonDndConfig
 import com.example.model.LessonDndMode
 import com.example.model.MetroAccent
 import com.example.model.SubjectCustomization
 import com.example.model.SubjectCustomizationState
 import com.example.model.TaskCategory
+import com.example.widget.JumboCardWidgetProvider
 import com.example.ui.screens.computeTodayHeroStatus
 import com.example.util.DayStoryMode
 import com.example.util.RoosterExportAspect
@@ -804,5 +810,100 @@ class AgendaPlusV030Test {
         assertEquals(505L, eveningState.nextActiveAppointment?.id)
         assertTrue(eveningState.countdownLabel.contains("Volgende les"))
         assertTrue(eveningState.upcomingTestsPreview.any { it.subject == "Biologie" })
+    }
+
+    // =========================================================================
+    // 10. Jumbo Plus kaart Storage, Cropping & Home Widget Tests
+    // =========================================================================
+
+    @Test
+    fun test_jumbo_card_config_persistence_round_trip() {
+        val store = AppPreferencesStore(context)
+        val initial = store.getJumboCardConfig()
+        assertFalse(initial.hasCard)
+
+        val saved = JumboCardConfig(
+            hasCard = true,
+            cropLeft = 0.10f,
+            cropTop = 0.35f,
+            cropRight = 0.90f,
+            cropBottom = 0.65f,
+            updatedAtMs = 1764000000000L,
+            cardTitle = "Jumbo Plus Dirk"
+        )
+        store.saveJumboCardConfig(saved)
+
+        val reloaded = store.getJumboCardConfig()
+        assertTrue(reloaded.hasCard)
+        assertEquals(0.10f, reloaded.cropLeft, 0.001f)
+        assertEquals(0.35f, reloaded.cropTop, 0.001f)
+        assertEquals(0.90f, reloaded.cropRight, 0.001f)
+        assertEquals(0.65f, reloaded.cropBottom, 0.001f)
+        assertEquals(1764000000000L, reloaded.updatedAtMs)
+        assertEquals("Jumbo Plus Dirk", reloaded.cardTitle)
+    }
+
+    @Test
+    fun test_jumbo_card_store_crop_widget_bitmap_and_delete() {
+        JumboCardStore.deleteCard(context)
+
+        val source = Bitmap.createBitmap(1000, 800, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(source)
+        canvas.drawColor(Color.WHITE)
+        val paint = android.graphics.Paint().apply { color = Color.BLACK }
+        // Draw a high-contrast barcode-like band in the middle region
+        canvas.drawRect(250f, 320f, 750f, 480f, paint)
+
+        val origSaved = JumboCardStore.saveOriginalBitmap(context, source)
+        assertTrue(origSaved.isSuccess)
+        assertTrue(JumboCardStore.hasOriginalScreenshot(context))
+
+        val cropResult = JumboCardStore.saveCropSelection(
+            context = context,
+            left = 0.25f,
+            top = 0.40f,
+            right = 0.75f,
+            bottom = 0.60f,
+            cardTitle = "Mijn Jumbo Pas"
+        )
+        assertTrue(cropResult.isSuccess)
+        assertTrue(JumboCardStore.hasCroppedCode(context))
+
+        val cropped = cropResult.getOrThrow()
+        assertEquals(500, cropped.width)
+        assertEquals(160, cropped.height)
+
+        val persistedConfig = AppPreferencesStore(context).getJumboCardConfig()
+        assertTrue(persistedConfig.hasCard)
+        assertEquals("Mijn Jumbo Pas", persistedConfig.cardTitle)
+
+        val widgetBmp = JumboCardStore.loadCroppedBitmapForWidget(context)
+        assertNotNull(widgetBmp)
+        assertEquals(Bitmap.Config.RGB_565, widgetBmp!!.config)
+        assertTrue(widgetBmp.width <= 640)
+        assertTrue(widgetBmp.height <= 340)
+
+        JumboCardStore.deleteCard(context)
+        assertFalse(JumboCardStore.hasOriginalScreenshot(context))
+        assertFalse(JumboCardStore.hasCroppedCode(context))
+        assertFalse(AppPreferencesStore(context).getJumboCardConfig().hasCard)
+    }
+
+    @Test
+    fun test_jumbo_card_widget_update_all_themes() {
+        val store = AppPreferencesStore(context)
+        val bmp = Bitmap.createBitmap(400, 200, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.WHITE)
+        }
+        JumboCardStore.saveOriginalBitmap(context, bmp)
+        JumboCardStore.saveCropSelection(context, 0.1f, 0.2f, 0.9f, 0.8f, "Jumbo Plus kaart")
+
+        AppThemeStyle.entries.forEach { style ->
+            store.setAppThemeStyle(style)
+            JumboCardWidgetProvider.updateAllWidgets(context)
+        }
+
+        JumboCardStore.deleteCard(context)
+        JumboCardWidgetProvider.updateAllWidgets(context)
     }
 }

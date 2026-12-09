@@ -822,3 +822,13 @@ data class LessonDndConfig(
     val endBufferMinutes: Int = 0,
     val forceDndDuringExams: Boolean = true
 )
+
+data class JumboCardConfig(
+    val hasCard: Boolean = false,
+    val cropLeft: Float = 0.08f,
+    val cropTop: Float = 0.30f,
+    val cropRight: Float = 0.92f,
+    val cropBottom: Float = 0.70f,
+    val updatedAtMs: Long = 0L,
+    val cardTitle: String = "Jumbo Plus kaart"
+)

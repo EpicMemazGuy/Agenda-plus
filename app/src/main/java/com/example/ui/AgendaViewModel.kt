@@ -1,6 +1,8 @@
 package com.example.ui
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AgendaRepository
@@ -35,6 +37,7 @@ enum class MeerSection(val titleDutch: String) {
     AXOLA_STUDIO("AXOLA Studio"),
     CALENDAR_BRIDGE("Agenda & Smartwatch Sync"),
     SILENT_MODE("Niet Storen tijdens les"),
+    JUMBO_KAART("Jumbo Plus kaart"),
     INSTELLINGEN("Instellingen")
 }
 
@@ -110,6 +113,7 @@ class AgendaViewModel(application: Application) : AndroidViewModel(application) 
     val calendarBridgeConfig: StateFlow<CalendarBridgeConfig> = repository.calendarBridgeConfig
     val lessonDndConfig: StateFlow<LessonDndConfig> = repository.lessonDndConfig
     val calendarSyncStatusMessage: StateFlow<String?> = repository.calendarSyncStatusMessage
+    val jumboCardConfig: StateFlow<JumboCardConfig> = repository.jumboCardConfig
     val eloUrl: StateFlow<String> = repository.eloUrl
     val studySites: StateFlow<List<StudySite>> = repository.studySites
     val weatherInfo: StateFlow<WeatherInfo?> = repository.weatherInfo
@@ -929,6 +933,21 @@ class AgendaViewModel(application: Application) : AndroidViewModel(application) 
         _selectedSubjectForWhatIf.value = null
         _currentMeerSection.value = MeerSection.HOME
         _currentTab.value = AppTab.TODAY
+    }
+
+    fun importJumboCardScreenshot(uri: Uri): Result<Bitmap> =
+        repository.importJumboCardScreenshot(uri)
+
+    fun saveJumboCardCrop(
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        cardTitle: String = "Jumbo Plus kaart"
+    ): Result<Bitmap> = repository.saveJumboCardCrop(left, top, right, bottom, cardTitle)
+
+    fun deleteJumboCard() {
+        repository.deleteJumboCard()
     }
 
     fun refreshAll() {

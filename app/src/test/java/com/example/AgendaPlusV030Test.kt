@@ -10,6 +10,7 @@ import com.example.automation.IcsScope
 import com.example.automation.LessonDndScheduler
 import com.example.data.AppPreferencesStore
 import com.example.data.JumboCardStore
+import com.example.data.LessonNotesStore
 import com.example.model.Appointment
 import com.example.model.AppThemeStyle
 import com.example.model.AxolaBackgroundStyle
@@ -17,16 +18,24 @@ import com.example.model.AxolaBorderStyle
 import com.example.model.AxolaCustomTheme
 import com.example.model.AxolaTypographyStyle
 import com.example.model.CalendarBridgeConfig
+import com.example.model.CommuteModeType
 import com.example.model.GradeItem
 import com.example.model.HomeworkTask
 import com.example.model.JumboCardConfig
 import com.example.model.LessonDndConfig
 import com.example.model.LessonDndMode
 import com.example.model.MetroAccent
+import com.example.model.SmartBusAdvice
 import com.example.model.SubjectCustomization
 import com.example.model.SubjectCustomizationState
 import com.example.model.TaskCategory
+import com.example.model.WeatherInfo
+import com.example.notifications.UitvalNotificationHelper
+import com.example.ui.components.buildToetsweekScheduleLoad
+import com.example.ui.components.computeSubjectGradeTrend
+import com.example.ui.components.weekKeyForDateIso
 import com.example.widget.JumboCardWidgetProvider
+import com.example.ui.screens.UpcomingTestEntry
 import com.example.ui.screens.computeTodayHeroStatus
 import com.example.util.DayStoryMode
 import com.example.util.RoosterExportAspect
@@ -35,6 +44,7 @@ import com.example.util.StoryAndScheduleExporter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -905,5 +915,261 @@ class AgendaPlusV030Test {
 
         JumboCardStore.deleteCard(context)
         JumboCardWidgetProvider.updateAllWidgets(context)
+    }
+
+    @Test
+    fun test_jumbo_card_import_from_uri_succeeds() {
+        JumboCardStore.deleteCard(context)
+        val sampleFile = File(context.cacheDir, "test_jumbo_screenshot.png")
+        val source = Bitmap.createBitmap(1080, 2400, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.WHITE)
+        }
+        sampleFile.outputStream().use { fos ->
+            source.compress(Bitmap.CompressFormat.PNG, 100, fos)
+        }
+
+        val result = JumboCardStore.importScreenshotFromUri(context, android.net.Uri.fromFile(sampleFile))
+        assertTrue("Expected importScreenshotFromUri to succeed, got: ${result.exceptionOrNull()}", result.isSuccess)
+        val imported = result.getOrThrow()
+        assertTrue(imported.width > 0)
+        assertTrue(imported.height > 0)
+        assertTrue(imported.height <= 2048)
+        assertTrue(JumboCardStore.hasOriginalScreenshot(context))
+
+        sampleFile.delete()
+        JumboCardStore.deleteCard(context)
+    }
+
+    // =========================================================================
+    // 11. Toetsweek-modus, Grade Trend, Morning Notification & Lesson Notes Tests
+    // =========================================================================
+
+    @Test
+    fun test_toetsweek_heatmap_grouping_and_3plus_overload_warning() {
+        val todayIso = "2026-11-23" // Monday, Week 48
+        val tests = listOf(
+            // Week 48 (2 tests -> NOT overloaded)
+            UpcomingTestEntry("t1", "Wiskunde", "PW", "2026-11-24", "Di 24 nov", "08:30", "Hfst 3", "Morgen", 1),
+            UpcomingTestEntry("t2", "Engels", "SO", "2026-11-26", "Do 26 nov", "10:30", "Vocab", "Over 3 dagen", 3),
+            // Week 49 (3 tests -> OVERLOADED! 2 on Tuesday, 1 on Friday)
+            UpcomingTestEntry("t3", "Biologie", "PW", "2026-12-01", "Di 1 dec", "08:30", "Ecologie", "Over 8 dagen", 8),
+            UpcomingTestEntry("t4", "Frans", "SO", "2026-12-01", "Di 1 dec", "11:20", "Grammaire", "Over 8 dagen", 8),
+            UpcomingTestEntry("t5", "Geschiedenis", "MO", "2026-12-04", "Vr 4 dec", "09:20", "Koude Oorlog", "Over 11 dagen", 11)
+        )
+
+        val load = buildToetsweekScheduleLoad(tests, todayIsoOverride = todayIso)
+        assertTrue(load.size >= 4)
+
+        val week48 = load.first { it.weekKey == weekKeyForDateIso("2026-11-24") }
+        assertEquals(2, week48.totalTests)
+        assertEquals(2, week48.officialTests)
+        assertFalse(week48.isOverloaded)
+        assertEquals(1, week48.dayCounts[2]) // Tuesday
+        assertEquals(1, week48.dayCounts[4]) // Thursday
+
+        val week49 = load.first { it.weekKey == weekKeyForDateIso("2026-12-01") }
+        assertEquals(3, week49.totalTests)
+        assertEquals(3, week49.officialTests)
+        assertTrue("Week with 3+ tests must trigger overload warning", week49.isOverloaded)
+        assertEquals(2, week49.dayCounts[2]) // Tuesday has 2 tests
+        assertEquals(1, week49.dayCounts[5]) // Friday has 1 test
+    }
+
+    @Test
+    fun test_subject_grade_trend_chronological_delta_and_target_persistence() {
+        // Test upward trend
+        val upwardGrades = listOf(
+            GradeItem("g2", "wi", "Wiskunde", 8.5, 2.0, "PW 2", "2026-11-10", 2, true),
+            GradeItem("g1", "wi", "Wiskunde", 6.0, 1.0, "SO 1", "2026-10-05", 1, true)
+        )
+        val upTrend = computeSubjectGradeTrend(upwardGrades)
+        assertEquals(2, upTrend.points.size)
+        // Sorted chronologically: 6.0 first, then (6*1 + 8.5*2)/3 = 7.666 -> 7.7
+        assertEquals(6.0, upTrend.points[0].cumulativeAverage, 0.01)
+        assertEquals(7.7, upTrend.currentAverage, 0.05)
+        assertEquals(1.7, upTrend.latestDelta ?: 0.0, 0.05)
+
+        // Test downward trend
+        val downwardGrades = listOf(
+            GradeItem("d1", "ne", "Nederlands", 8.0, 2.0, "PW 1", "01-10-2026", 1, true),
+            GradeItem("d2", "ne", "Nederlands", 5.0, 2.0, "PW 2", "15-11-2026", 2, true)
+        )
+        val downTrend = computeSubjectGradeTrend(downwardGrades)
+        assertEquals(6.5, downTrend.currentAverage, 0.05)
+        assertEquals(-1.5, downTrend.latestDelta ?: 0.0, 0.05)
+
+        // Target grade persistence + backup roundtrip
+        val store = AppPreferencesStore(context)
+        store.setSubjectTargetGrade("wi", 7.8)
+        store.setSubjectTargetGrade("ne", 6.4)
+        assertEquals(7.8, store.getSubjectTargetGrades()["wi"] ?: 0.0, 0.01)
+        assertEquals(6.4, store.getSubjectTargetGrades()["ne"] ?: 0.0, 0.01)
+
+        val backup = store.exportChoicesBackupJson()
+        assertTrue(backup.contains("subjectTargetGrades"))
+        store.setSubjectTargetGrade("wi", 5.5)
+        val restore = store.importChoicesBackupJson(backup)
+        assertTrue(restore.isSuccess)
+        assertEquals(7.8, store.getSubjectTargetGrades()["wi"] ?: 0.0, 0.01)
+    }
+
+    @Test
+    fun test_morning_commute_notification_custom_lead_time_and_payload() {
+        val store = AppPreferencesStore(context)
+        // Default lead time is 60 min (1 hour)
+        store.setMorningNotificationLeadMinutes(60)
+        assertEquals(60, store.getMorningNotificationLeadMinutes())
+
+        // Clamping checks
+        store.setMorningNotificationLeadMinutes(5)
+        assertEquals(15, store.getMorningNotificationLeadMinutes())
+        store.setMorningNotificationLeadMinutes(90)
+        assertEquals(90, store.getMorningNotificationLeadMinutes())
+
+        val backup = store.exportChoicesBackupJson()
+        assertTrue(backup.contains("morningNotificationLeadMinutes"))
+        store.setMorningNotificationLeadMinutes(60)
+        assertTrue(store.importChoicesBackupJson(backup).isSuccess)
+        assertEquals(90, store.getMorningNotificationLeadMinutes())
+
+        val todayIso = "2026-11-24"
+        val firstActive = Appointment(
+            id = 2L,
+            title = "Wiskunde",
+            subjectCode = "wi",
+            subjectName = "Wiskunde",
+            teacherName = "Bakker",
+            teacherInitials = "BAK",
+            classroom = "G041",
+            periodIndex = 2,
+            startTime = "09:20",
+            endTime = "10:10",
+            dayOfWeek = 2,
+            dateIso = todayIso,
+            isCanceled = false
+        )
+        val appts = listOf(
+            Appointment(
+                id = 1L,
+                title = "Nederlands",
+                subjectCode = "ne",
+                subjectName = "Nederlands",
+                teacherName = "Docent",
+                teacherInitials = "DOC",
+                classroom = "101",
+                periodIndex = 1,
+                startTime = "08:30",
+                endTime = "09:20",
+                dayOfWeek = 2,
+                dateIso = todayIso,
+                isCanceled = true
+            ),
+            firstActive
+        )
+        val busAdvice = SmartBusAdvice(
+            busLine = "156",
+            stopName = "Centrum",
+            busDepartureTime = "08:47",
+            leaveHomeTime = "08:40",
+            firstActiveLesson = firstActive,
+            commuteMode = CommuteModeType.BUS,
+            delayMinutes = 2
+        )
+        val weather = WeatherInfo(
+            cityName = "Schijndel",
+            temperatureC = 11.4,
+            minTempC = 7.0,
+            maxTempC = 13.0,
+            windKmh = 14.0,
+            conditionDutch = "Licht bewolkt",
+            weatherCode = 2,
+            isDay = true,
+            latitude = 51.6,
+            longitude = 5.4
+        )
+
+        // First active lesson is 09:20 (560 min). With leadMinutes = 60, window is 08:20 (500)..09:30 (570).
+        val tooEarly = UitvalNotificationHelper.computeMorningNotificationPayload(
+            appointments = appts,
+            busAdvice = busAdvice,
+            weatherInfo = weather,
+            leadMinutes = 60,
+            nowMinutes = 7 * 60 + 50, // 07:50 -> outside window
+            todayIso = todayIso
+        )
+        assertNull("Should not trigger before lead time window", tooEarly)
+
+        val insideWindow = UitvalNotificationHelper.computeMorningNotificationPayload(
+            appointments = appts,
+            busAdvice = busAdvice,
+            weatherInfo = weather,
+            leadMinutes = 60,
+            nowMinutes = 8 * 60 + 35, // 08:35 -> 45 min before 09:20
+            todayIso = todayIso
+        )
+        assertNotNull("Should trigger 60 min before first active lesson", insideWindow)
+        assertTrue(insideWindow!!.title.contains("Wiskunde"))
+        assertTrue(insideWindow.title.contains("over 45 min"))
+        assertTrue(insideWindow.title.contains("G041"))
+        assertTrue(insideWindow.expandedText.contains("Uitval:"))
+        assertTrue(insideWindow.expandedText.contains("11°C"))
+        assertTrue(insideWindow.expandedText.contains("Lijn 156"))
+        assertTrue(insideWindow.expandedText.contains("(+2m)"))
+    }
+
+    @Test
+    fun test_lesson_notes_store_text_and_whiteboard_photo_tagging_and_delete() {
+        LessonNotesStore.loadNotes(context).forEach {
+            LessonNotesStore.deleteNote(context, it.id)
+        }
+
+        val mondayMath = Appointment(
+            id = 801L,
+            title = "Wiskunde B",
+            subjectCode = "wiB",
+            subjectName = "Wiskunde",
+            teacherName = "Jansen",
+            teacherInitials = "JAN",
+            classroom = "B102",
+            periodIndex = 2,
+            startTime = "09:20",
+            endTime = "10:10",
+            dayOfWeek = 1,
+            dateIso = "2026-11-23"
+        )
+        val wednesdayMath = mondayMath.copy(id = 802L, dayOfWeek = 3, dateIso = "2026-11-25")
+
+        val textRes = LessonNotesStore.addTextNote(context, mondayMath, "Afgeleide van ln(x) = 1/x")
+        assertTrue(textRes.isSuccess)
+        val textNote = textRes.getOrThrow()
+        assertEquals("wib", textNote.subjectCode)
+        assertEquals("Wiskunde", textNote.subjectName)
+        assertEquals("2026-11-23", textNote.dateIso)
+
+        val wbBmp = Bitmap.createBitmap(800, 600, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.WHITE)
+        }
+        val photoRes = LessonNotesStore.addBitmapPhotoNote(context, wednesdayMath, wbBmp, "Bordschema integraal")
+        assertTrue(photoRes.isSuccess)
+        val photoNote = photoRes.getOrThrow()
+        assertNotNull(photoNote.photoFileName)
+        assertTrue(LessonNotesStore.photoFile(context, photoNote.photoFileName!!).exists())
+
+        val allLoaded = LessonNotesStore.loadNotes(context)
+        assertEquals(2, allLoaded.size)
+        // Both notes match Wiskunde across dates for pre-test revision
+        assertTrue(allLoaded.all { LessonNotesStore.matchesSubject(it, "wib", "Wiskunde") })
+
+        val loadedBmp = LessonNotesStore.loadPhotoBitmap(context, photoNote.photoFileName, maxWidth = 400, maxHeight = 400)
+        assertNotNull(loadedBmp)
+        assertTrue(loadedBmp!!.width <= 400)
+
+        // Delete photo note and verify file cleanup
+        val remaining = LessonNotesStore.deleteNote(context, photoNote.id)
+        assertEquals(1, remaining.size)
+        assertFalse(LessonNotesStore.photoFile(context, photoNote.photoFileName!!).exists())
+
+        LessonNotesStore.deleteNote(context, textNote.id)
+        assertTrue(LessonNotesStore.loadNotes(context).isEmpty())
     }
 }

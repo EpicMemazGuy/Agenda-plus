@@ -338,6 +338,10 @@ fun TodayFeedScreen(
     onPlanStudyBlockForDate: (dateIso: String, dayOfWeek: Int) -> Unit = { _, _ -> },
     onHeaderCollapsedChange: (Boolean) -> Unit = {},
     studentName: String = "",
+    lessonNotes: List<com.example.model.LessonNoteAttachment> = emptyList(),
+    onAddLessonTextNote: (Appointment, String) -> Unit = { _, _ -> },
+    onAddLessonPhotoNote: (Appointment, android.net.Uri, String) -> Unit = { _, _, _ -> },
+    onDeleteLessonNote: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -1258,6 +1262,7 @@ fun TodayFeedScreen(
             appointment = detailAppt,
             changedDiff = changedLessonDiffs[detailAppt.id],
             isKwtSelectable = isKwtItem,
+            lessonNotes = lessonNotes,
             onDismiss = { selectedLessonForDetail = null },
             onOpenTestPrep = { key, subject, title, toetsstof, targetDateIso ->
                 selectedLessonForDetail = null
@@ -1276,7 +1281,10 @@ fun TodayFeedScreen(
                 val targetIso = detailAppt.dateIso.takeIf { it.length == 10 }
                     ?: SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Calendar.getInstance().time)
                 onPlanStudyBlockForDate(targetIso, detailAppt.dayOfWeek.coerceIn(1, 7))
-            }
+            },
+            onAddTextNote = onAddLessonTextNote,
+            onAddPhotoNote = onAddLessonPhotoNote,
+            onDeleteNote = onDeleteLessonNote
         )
     }
 }

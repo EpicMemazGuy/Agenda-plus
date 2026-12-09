@@ -44,12 +44,54 @@ object JumboCardStore {
      */
     fun importScreenshotFromUri(context: Context, uri: Uri): Result<Bitmap> = runCatching {
         val resolver = context.contentResolver
+        val tempFile = File.createTempFile("jumbo_import_", ".tmp", context.cacheDir)
+        try {
+            val inputStream = resolver.openInputStream(uri)
+                ?: resolver.openAssetFileDescriptor(uri, "r")?.createInputStream()
+                ?: error("Kan de geselecteerde afbeelding niet openen.")
+
+            inputStream.use { input ->
+                FileOutputStream(tempFile).use { output ->
+                    input.copyTo(output)
+                }
+            }
+
+            if (!tempFile.exists() || tempFile.length() <= 0L) {
+                error("De geselecteerde afbeelding is leeg.")
+            }
+
+            val decodedBitmap = decodeTempImageFile(tempFile)
+            saveOriginalBitmap(context, decodedBitmap).getOrThrow()
+        } finally {
+            runCatching { tempFile.delete() }
+        }
+    }
+
+    private fun decodeTempImageFile(file: File): Bitmap {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            val modern = runCatching {
+                val source = android.graphics.ImageDecoder.createSource(file)
+                android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    val srcW = info.size.width
+                    val srcH = info.size.height
+                    if (srcW > MAX_IMPORT_DIM_PX || srcH > MAX_IMPORT_DIM_PX) {
+                        val ratio = min(
+                            MAX_IMPORT_DIM_PX.toFloat() / srcW.toFloat().coerceAtLeast(1f),
+                            MAX_IMPORT_DIM_PX.toFloat() / srcH.toFloat().coerceAtLeast(1f)
+                        )
+                        decoder.setTargetSize(
+                            (srcW * ratio).roundToInt().coerceAtLeast(1),
+                            (srcH * ratio).roundToInt().coerceAtLeast(1)
+                        )
+                    }
+                }
+            }.getOrNull()
+            if (modern != null) return modern
+        }
 
         val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, boundsOpts)
-        } ?: error("Kan de geselecteerde afbeelding niet openen.")
-
+        BitmapFactory.decodeFile(file.absolutePath, boundsOpts)
         val srcW = boundsOpts.outWidth
         val srcH = boundsOpts.outHeight
         if (srcW <= 0 || srcH <= 0) {
@@ -61,22 +103,17 @@ object JumboCardStore {
             inSampleSize = sampleSize
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-
-        val decoded = resolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, decodeOpts)
-        } ?: error("Kan screenshot niet decoderen.")
+        val decoded = BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
+            ?: error("Kan screenshot niet decoderen.")
 
         val orientation = runCatching {
-            resolver.openInputStream(uri)?.use { stream ->
-                ExifInterface(stream).getAttributeInt(
-                    ExifInterface.TAG_ORIENTATION,
-                    ExifInterface.ORIENTATION_NORMAL
-                )
-            } ?: ExifInterface.ORIENTATION_NORMAL
+            ExifInterface(file.absolutePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
         }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
 
-        val upright = applyExifOrientation(decoded, orientation)
-        saveOriginalBitmap(context, upright).getOrThrow()
+        return applyExifOrientation(decoded, orientation)
     }
 
     /**

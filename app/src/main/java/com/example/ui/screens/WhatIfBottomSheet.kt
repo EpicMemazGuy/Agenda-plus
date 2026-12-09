@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.example.model.GradeItem
 import com.example.model.SubjectGradeSummary
 import com.example.model.capitalizeSubjectName
+import com.example.ui.components.SubjectGradeTrendCard
 import com.example.ui.components.appCardShape
 import com.example.ui.components.appSheetContainerColor
 import com.example.ui.components.appSheetShape
@@ -50,6 +51,8 @@ fun calculateRequiredGradeForTarget(
 fun WhatIfBottomSheet(
     subjectSummary: SubjectGradeSummary,
     allSubjects: List<SubjectGradeSummary> = listOf(subjectSummary),
+    subjectTargetGrades: Map<String, Double> = emptyMap(),
+    onSaveSubjectTargetGrade: (String, Double) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
     val haptics = rememberAgendaHaptics()
@@ -57,11 +60,23 @@ fun WhatIfBottomSheet(
         if (allSubjects.isNotEmpty()) allSubjects else listOf(subjectSummary)
     }
     var selectedSubject by remember(subjectSummary) { mutableStateOf(subjectSummary) }
+    val selectedSubjectKey = remember(selectedSubject) {
+        selectedSubject.subjectCode.ifBlank { selectedSubject.subjectName }.trim().lowercase(Locale.ROOT)
+    }
     var calculatorMode by remember { mutableIntStateOf(0) } // 0: Doelgemiddelde, 1: Wat moet ik halen?
-    var targetAverage by remember { mutableDoubleStateOf(6.0) }
+    var targetAverage by remember(selectedSubjectKey) {
+        mutableDoubleStateOf(subjectTargetGrades[selectedSubjectKey] ?: 6.0)
+    }
     var testWeight by remember { mutableDoubleStateOf(2.0) }
     var lastTargetStep by remember { mutableIntStateOf((targetAverage * 10).roundToInt()) }
     var lastWeightStep by remember { mutableIntStateOf(testWeight.roundToInt()) }
+    LaunchedEffect(selectedSubjectKey, subjectTargetGrades[selectedSubjectKey]) {
+        val saved = subjectTargetGrades[selectedSubjectKey]
+        if (saved != null) {
+            targetAverage = saved
+            lastTargetStep = (saved * 10).roundToInt()
+        }
+    }
 
     val requiredScore = remember(selectedSubject, targetAverage, testWeight) {
         calculateRequiredGradeForTarget(
@@ -192,6 +207,7 @@ fun WhatIfBottomSheet(
                                 haptics.tick()
                                 targetAverage = round((targetAverage - 0.1).coerceAtLeast(1.0) * 10) / 10.0
                                 lastTargetStep = (targetAverage * 10).roundToInt()
+                                onSaveSubjectTargetGrade(selectedSubjectKey, targetAverage)
                             },
                             modifier = Modifier.size(36.dp)
                         ) {
@@ -216,6 +232,7 @@ fun WhatIfBottomSheet(
                                 haptics.tick()
                                 targetAverage = round((targetAverage + 0.1).coerceAtMost(10.0) * 10) / 10.0
                                 lastTargetStep = (targetAverage * 10).roundToInt()
+                                onSaveSubjectTargetGrade(selectedSubjectKey, targetAverage)
                             },
                             modifier = Modifier.size(36.dp)
                         ) {
@@ -238,6 +255,7 @@ fun WhatIfBottomSheet(
                             haptics.tick()
                             targetAverage = preset
                             lastTargetStep = (preset * 10).roundToInt()
+                            onSaveSubjectTargetGrade(selectedSubjectKey, preset)
                         },
                         label = { Text("$preset") },
                         modifier = Modifier.testTag("target_preset_${preset}")
@@ -254,6 +272,9 @@ fun WhatIfBottomSheet(
                         haptics.tick()
                     }
                     targetAverage = step / 10.0
+                },
+                onValueChangeFinished = {
+                    onSaveSubjectTargetGrade(selectedSubjectKey, targetAverage)
                 },
                 valueRange = 1.0f..10.0f,
                 steps = 89,
@@ -416,6 +437,19 @@ fun WhatIfBottomSheet(
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            SubjectGradeTrendCard(
+                subjectCode = selectedSubject.subjectCode,
+                grades = selectedSubject.grades,
+                targetGoal = targetAverage,
+                onTargetGoalChange = { newGoal ->
+                    targetAverage = newGoal
+                    lastTargetStep = (newGoal * 10).roundToInt()
+                    onSaveSubjectTargetGrade(selectedSubjectKey, newGoal)
+                }
+            )
 
             Spacer(modifier = Modifier.height(16.dp))
 

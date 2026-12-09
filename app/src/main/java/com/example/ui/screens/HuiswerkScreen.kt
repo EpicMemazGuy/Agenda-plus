@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import com.example.model.Appointment
 import com.example.model.HomeworkTask
 import com.example.model.StudyGuide
 import com.example.model.TaskCategory
@@ -52,13 +53,17 @@ import com.example.ui.components.isWindowsPhone
 import com.example.ui.components.nothingCardBorder
 import com.example.ui.components.rememberAgendaHaptics
 import com.example.ui.components.rememberSubjectDisplay
+import com.example.ui.components.ToetsweekHeatmapCard
+import com.example.ui.components.buildToetsweekScheduleLoad
 import com.example.ui.components.staggeredEntrance
+import com.example.ui.components.weekKeyForDateIso
 import com.example.ui.theme.MetroCrimson
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HuiswerkScreen(
     tasks: List<HomeworkTask>,
+    appointments: List<Appointment> = emptyList(),
     isRefreshing: Boolean = false,
     selectedCategory: TaskCategory?,
     testPrepChecklists: Map<String, TestPrepChecklist> = emptyMap(),
@@ -88,6 +93,20 @@ fun HuiswerkScreen(
 
     val todayIso = remember {
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    }
+    var huiswerkTabMode by remember { mutableIntStateOf(0) } // 0: Taken, 1: Toetsweek-modus
+    var selectedToetsweekKey by remember { mutableStateOf<String?>(null) }
+
+    val upcomingTests = remember(appointments, tasks, todayIso) {
+        buildUpcomingTestsList(appointments, tasks, todayIso)
+    }
+    val hasOverloadedTestWeek = remember(upcomingTests, todayIso) {
+        buildToetsweekScheduleLoad(upcomingTests, todayIso).any { it.isOverloaded }
+    }
+    val visibleUpcomingTests = remember(upcomingTests, selectedToetsweekKey) {
+        val key = selectedToetsweekKey
+        if (key == null) upcomingTests
+        else upcomingTests.filter { weekKeyForDateIso(it.dateIso) == key }
     }
 
     val filteredTasks = remember(tasks, selectedCategory, todayIso) {
@@ -258,77 +277,184 @@ fun HuiswerkScreen(
                 }
             }
 
-            // Category Filter Chips Row
-            item(key = "category_filter_row") {
-                LazyRow(
+            item(key = "huiswerk_mode_toggle") {
+                SingleChoiceSegmentedButtonRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("category_filter_row"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .testTag("huiswerk_mode_toggle")
                 ) {
-                    item(key = "filter_chip_all") {
-                        FilterChip(
-                            selected = selectedCategory == null,
-                            onClick = {
-                                haptics.tick()
-                                onSelectCategory(null)
-                            },
-                            label = { Text("Alles ($totalCount)") },
-                            modifier = Modifier.testTag("filter_chip_all")
-                        )
+                    SegmentedButton(
+                        selected = huiswerkTabMode == 0,
+                        onClick = {
+                            haptics.tick()
+                            huiswerkTabMode = 0
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(0, 2)
+                    ) {
+                        Text("Taken (${filteredTasks.size})")
                     }
-
-                    items(TaskCategory.values(), key = { it.name }) { category ->
-                        val count = tasks.count { it.category == category }
-                        FilterChip(
-                            selected = selectedCategory == category,
-                            onClick = {
-                                haptics.tick()
-                                onSelectCategory(category)
-                            },
-                            label = { Text("${category.labelDutch} ($count)") },
-                            modifier = Modifier.testTag("filter_chip_${category.name}")
+                    SegmentedButton(
+                        selected = huiswerkTabMode == 1,
+                        onClick = {
+                            haptics.tick()
+                            huiswerkTabMode = 1
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(1, 2)
+                    ) {
+                        Text(
+                            if (hasOverloadedTestWeek) {
+                                "Toetsweek (${upcomingTests.size}) • !"
+                            } else {
+                                "Toetsweek (${upcomingTests.size})"
+                            }
                         )
                     }
                 }
             }
 
-            // Task List
-            if (isRefreshing && filteredTasks.isEmpty()) {
-                item(key = "homework_loading_skeleton") {
-                    HomeworkLoadingSkeleton()
+            if (huiswerkTabMode == 1) {
+                item(key = "huiswerk_toetsweek_heatmap") {
+                    ToetsweekHeatmapCard(
+                        tests = upcomingTests,
+                        selectedWeekKey = selectedToetsweekKey,
+                        onSelectWeekKey = { selectedToetsweekKey = it },
+                        todayIsoOverride = todayIso,
+                        modifier = Modifier.testTag("huiswerk_toetsweek_view")
+                    )
                 }
-            } else if (filteredTasks.isEmpty()) {
-                item(key = "empty_homework_state") {
-                    Surface(
-                        shape = appCardShape(standard = 20.dp, nothing = 20.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = nothingCardBorder(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+
+                if (visibleUpcomingTests.isEmpty()) {
+                    item(key = "huiswerk_toetsweek_empty") {
+                        Surface(
+                            shape = appCardShape(standard = 20.dp, nothing = 20.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = nothingCardBorder(),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.TaskAlt,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(48.dp)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(28.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.School,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(44.dp)
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(
+                                    text = if (selectedToetsweekKey != null) {
+                                        "Geen toetsen in deze week"
+                                    } else {
+                                        "Geen aankomende toetsen"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Officiële toetsen (PW, SO, MO) en deadlines verschijnen hier met afteller.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    itemsIndexed(visibleUpcomingTests, key = { _, it -> "hw_test_${it.id}" }) { idx, test ->
+                        val checklist = testPrepChecklists[test.id]
+                        UpcomingTestCard(
+                            test = test,
+                            checklistProgressText = checklist?.let { "${it.completedCount}/${it.topics.size} klaar" },
+                            onClick = {
+                                haptics.tick()
+                                onOpenTestPrep(
+                                    test.id,
+                                    test.subject.capitalizeSubjectName(),
+                                    "${test.typeBadge} ${test.subject.capitalizeSubjectName()}",
+                                    test.description,
+                                    test.dateIso
+                                )
+                            },
+                            modifier = Modifier.staggeredEntrance(idx)
+                        )
+                    }
+                }
+            } else {
+                // Category Filter Chips Row
+                item(key = "category_filter_row") {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("category_filter_row"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item(key = "filter_chip_all") {
+                            FilterChip(
+                                selected = selectedCategory == null,
+                                onClick = {
+                                    haptics.tick()
+                                    onSelectCategory(null)
+                                },
+                                label = { Text("Alles ($totalCount)") },
+                                modifier = Modifier.testTag("filter_chip_all")
                             )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = "Geen taken in deze categorie",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
+                        }
+
+                        items(TaskCategory.values(), key = { it.name }) { category ->
+                            val count = tasks.count { it.category == category }
+                            FilterChip(
+                                selected = selectedCategory == category,
+                                onClick = {
+                                    haptics.tick()
+                                    onSelectCategory(category)
+                                },
+                                label = { Text("${category.labelDutch} ($count)") },
+                                modifier = Modifier.testTag("filter_chip_${category.name}")
                             )
                         }
                     }
                 }
-            } else {
-                itemsIndexed(filteredTasks, key = { _, it -> it.id }) { idx, task ->
+
+                // Task List
+                if (isRefreshing && filteredTasks.isEmpty()) {
+                    item(key = "homework_loading_skeleton") {
+                        HomeworkLoadingSkeleton()
+                    }
+                } else if (filteredTasks.isEmpty()) {
+                    item(key = "empty_homework_state") {
+                        Surface(
+                            shape = appCardShape(standard = 20.dp, nothing = 20.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = nothingCardBorder(),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(32.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.TaskAlt,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(48.dp)
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Text(
+                                    text = "Geen taken in deze categorie",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    itemsIndexed(filteredTasks, key = { _, it -> it.id }) { idx, task ->
                     val isTest = task.isTest
                     val checklistKey = "task_${task.id}"
                     val checklist = testPrepChecklists[checklistKey]
@@ -380,6 +506,7 @@ fun HuiswerkScreen(
                         } else null,
                         modifier = Modifier.staggeredEntrance(idx)
                     )
+                    }
                 }
             }
         }

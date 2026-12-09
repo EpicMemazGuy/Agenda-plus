@@ -1303,6 +1303,75 @@ class AppPreferencesStore(context: Context) {
         prefs.edit().putBoolean(KEY_MORNING_LOCK_NOTIF_ENABLED, enabled).apply()
     }
 
+    fun getMorningNotificationLeadMinutes(): Int =
+        prefs.getInt(KEY_MORNING_NOTIF_LEAD_MINUTES, 60).coerceIn(15, 180)
+
+    fun setMorningNotificationLeadMinutes(minutes: Int) {
+        prefs.edit().putInt(KEY_MORNING_NOTIF_LEAD_MINUTES, minutes.coerceIn(15, 180)).apply()
+    }
+
+    fun getSubjectTargetGrades(): Map<String, Double> {
+        val raw = prefs.getString(KEY_SUBJECT_TARGET_GRADES_JSON, null) ?: return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            buildMap {
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = obj.optDouble(k, -1.0)
+                    if (k.isNotBlank() && v in 1.0..10.0) {
+                        put(k, v)
+                    }
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    fun setSubjectTargetGrade(subjectKey: String, target: Double) {
+        val normalized = subjectKey.trim().lowercase(Locale.ROOT)
+        if (normalized.isBlank()) return
+        val current = getSubjectTargetGrades().toMutableMap()
+        current[normalized] = (kotlin.math.round(target.coerceIn(1.0, 10.0) * 10.0) / 10.0)
+        val obj = JSONObject()
+        current.forEach { (k, v) -> obj.put(k, v) }
+        prefs.edit().putString(KEY_SUBJECT_TARGET_GRADES_JSON, obj.toString()).apply()
+    }
+
+    fun saveWeatherInfoCache(weather: WeatherInfo) {
+        val obj = JSONObject().apply {
+            put("cityName", weather.cityName)
+            put("temperatureC", weather.temperatureC)
+            put("minTempC", weather.minTempC)
+            put("maxTempC", weather.maxTempC)
+            put("windKmh", weather.windKmh)
+            put("conditionDutch", weather.conditionDutch)
+            put("weatherCode", weather.weatherCode)
+            put("isDay", weather.isDay)
+            put("latitude", weather.latitude)
+            put("longitude", weather.longitude)
+        }
+        prefs.edit().putString(KEY_CACHED_WEATHER_JSON, obj.toString()).apply()
+    }
+
+    fun loadWeatherInfoCache(): WeatherInfo? {
+        val raw = prefs.getString(KEY_CACHED_WEATHER_JSON, null) ?: return null
+        return runCatching {
+            val o = JSONObject(raw)
+            WeatherInfo(
+                cityName = o.optString("cityName", ""),
+                temperatureC = o.optDouble("temperatureC", 0.0),
+                minTempC = o.optDouble("minTempC", 0.0),
+                maxTempC = o.optDouble("maxTempC", 0.0),
+                windKmh = o.optDouble("windKmh", 0.0),
+                conditionDutch = o.optString("conditionDutch", ""),
+                weatherCode = o.optInt("weatherCode", 0),
+                isDay = o.optBoolean("isDay", true),
+                latitude = o.optDouble("latitude", 0.0),
+                longitude = o.optDouble("longitude", 0.0)
+            )
+        }.getOrNull()
+    }
+
     private fun currentIsoWeekKey(): String {
         val cal = Calendar.getInstance()
         val year = cal.get(Calendar.YEAR)
@@ -1412,6 +1481,10 @@ class AppPreferencesStore(context: Context) {
             put("savedBusLine", getSavedBusLine())
             put("activeCommuteModeId", getActiveCommuteModeId())
             put("morningLockNotificationEnabled", isMorningLockNotificationEnabled())
+            put("morningNotificationLeadMinutes", getMorningNotificationLeadMinutes())
+            put("subjectTargetGrades", JSONObject().apply {
+                getSubjectTargetGrades().forEach { (k, v) -> put(k, v) }
+            })
             put("navPromptDismissed", isNavPromptDismissed())
             put("tutorialSeen", hasSeenTutorial())
             put("offlineModeEnabled", isOfflineModeEnabled())
@@ -1572,6 +1645,21 @@ class AppPreferencesStore(context: Context) {
         }
         if (root.has("morningLockNotificationEnabled")) {
             setMorningLockNotificationEnabled(root.optBoolean("morningLockNotificationEnabled", true))
+            restoredCount++
+        }
+        if (root.has("morningNotificationLeadMinutes")) {
+            setMorningNotificationLeadMinutes(root.optInt("morningNotificationLeadMinutes", 60))
+            restoredCount++
+        }
+        root.optJSONObject("subjectTargetGrades")?.let { targetsObj ->
+            val keys = targetsObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = targetsObj.optDouble(k, -1.0)
+                if (k.isNotBlank() && v in 1.0..10.0) {
+                    setSubjectTargetGrade(k, v)
+                }
+            }
             restoredCount++
         }
         root.optJSONArray("commuteModes")?.let { arr ->
@@ -1812,6 +1900,9 @@ class AppPreferencesStore(context: Context) {
         private const val KEY_LESSON_DND_PREV_RINGER = "lesson_dnd_prev_ringer"
         private const val KEY_LESSON_DND_PREV_FILTER = "lesson_dnd_prev_filter"
         private const val KEY_JUMBO_CARD_JSON = "jumbo_card_json"
+        private const val KEY_MORNING_NOTIF_LEAD_MINUTES = "morning_notif_lead_minutes"
+        private const val KEY_SUBJECT_TARGET_GRADES_JSON = "subject_target_grades_json"
+        private const val KEY_CACHED_WEATHER_JSON = "cached_weather_json"
         const val DEFAULT_ELO_URL = "https://www.itslearning.com"
 
         fun splitToetsstofIntoTopics(rawText: String, subject: String = "", fallbackTitle: String = ""): List<TestPrepSubtopic> {

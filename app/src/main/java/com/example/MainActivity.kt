@@ -228,6 +228,9 @@ fun AgendaPlusApp(
     val commuteModes by viewModel.commuteModes.collectAsStateWithLifecycle()
     val activeCommuteModeId by viewModel.activeCommuteModeId.collectAsStateWithLifecycle()
     val morningLockNotificationEnabled by viewModel.morningLockNotificationEnabled.collectAsStateWithLifecycle()
+    val morningNotificationLeadMinutes by viewModel.morningNotificationLeadMinutes.collectAsStateWithLifecycle()
+    val subjectTargetGrades by viewModel.subjectTargetGrades.collectAsStateWithLifecycle()
+    val lessonNotes by viewModel.lessonNotes.collectAsStateWithLifecycle()
     val weeklyFocusMinutes by viewModel.weeklyFocusMinutes.collectAsStateWithLifecycle()
     val changedLessonDiffs by viewModel.changedLessonDiffs.collectAsStateWithLifecycle()
     val offlineModeEnabled by viewModel.offlineModeEnabled.collectAsStateWithLifecycle()
@@ -334,6 +337,11 @@ fun AgendaPlusApp(
             useSubjectColorsForMetroTiles = useSubjectColorsForMetroTiles
         )
     }
+
+    val rootContext = LocalContext.current
+    val rootNotificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { /* User response handled gracefully by UitvalNotificationHelper */ }
 
     CompositionLocalProvider(
         LocalDensity provides scaledDensity,
@@ -559,6 +567,16 @@ fun AgendaPlusApp(
                             },
                             onHeaderCollapsedChange = { isHeaderCollapsed = it },
                             studentName = session.studentName,
+                            lessonNotes = lessonNotes,
+                            onAddLessonTextNote = { appt, text ->
+                                viewModel.addLessonTextNote(appt, text)
+                            },
+                            onAddLessonPhotoNote = { appt, uri, caption ->
+                                viewModel.addLessonPhotoNote(appt, uri, caption)
+                            },
+                            onDeleteLessonNote = { noteId ->
+                                viewModel.deleteLessonNote(noteId)
+                            },
                             modifier = contentModifier
                         )
                     }
@@ -595,12 +613,23 @@ fun AgendaPlusApp(
                             onHeaderCollapsedChange = { isHeaderCollapsed = it },
                             studentName = session.studentName,
                             onExportIcs = { scope, rawTitle -> viewModel.exportIcsFile(scope, rawTitle) },
+                            lessonNotes = lessonNotes,
+                            onAddLessonTextNote = { appt, text ->
+                                viewModel.addLessonTextNote(appt, text)
+                            },
+                            onAddLessonPhotoNote = { appt, uri, caption ->
+                                viewModel.addLessonPhotoNote(appt, uri, caption)
+                            },
+                            onDeleteLessonNote = { noteId ->
+                                viewModel.deleteLessonNote(noteId)
+                            },
                             modifier = contentModifier
                         )
                     }
                     AppTab.HUISWERK -> {
                         HuiswerkScreen(
                             tasks = tasks,
+                            appointments = appointments,
                             isRefreshing = isRefreshing,
                             selectedCategory = taskFilter,
                             testPrepChecklists = testPrepChecklists,
@@ -625,6 +654,10 @@ fun AgendaPlusApp(
                             isRefreshing = isRefreshing,
                             gradeUnboxingEnabled = gradeUnboxingEnabled,
                             unboxedGradeIds = unboxedGradeIds,
+                            subjectTargetGrades = subjectTargetGrades,
+                            onSetSubjectTargetGrade = { key, target ->
+                                viewModel.setSubjectTargetGrade(key, target)
+                            },
                             onOpenWhatIf = { viewModel.openWhatIf(it) },
                             onOpenExportSheet = { viewModel.openGradeExportSheet() },
                             onOpenOvergangsSimulator = { showOvergangsnormSheet = true },
@@ -669,6 +702,8 @@ fun AgendaPlusApp(
                             smartBusAlertsEnabled = smartBusAlertsEnabled,
                             busWalkMinutes = busWalkMinutes,
                             busArrivalBufferMinutes = busArrivalBufferMinutes,
+                            morningLockNotificationEnabled = morningLockNotificationEnabled,
+                            morningNotificationLeadMinutes = morningNotificationLeadMinutes,
                             gradeUnboxingEnabled = gradeUnboxingEnabled,
                             gradeUnboxingMode = gradeUnboxingMode,
                             onSelectSection = { viewModel.selectMeerSection(it) },
@@ -726,6 +761,31 @@ fun AgendaPlusApp(
                             onSetSmartBusAlertsEnabled = { viewModel.setSmartBusAlertsEnabled(it) },
                             onSetBusWalkMinutes = { viewModel.setBusWalkMinutes(it) },
                             onSetBusArrivalBufferMinutes = { viewModel.setBusArrivalBufferMinutes(it) },
+                            onSetMorningLockNotificationEnabled = { enabled ->
+                                viewModel.setMorningLockNotificationEnabled(enabled)
+                                if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    ) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            },
+                            onSetMorningNotificationLeadMinutes = { viewModel.setMorningNotificationLeadMinutes(it) },
+                            onPreviewMorningNotification = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    ) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    false
+                                } else {
+                                    viewModel.previewMorningNotificationNow()
+                                }
+                            },
                             onSetGradeUnboxingEnabled = { viewModel.setGradeUnboxingEnabled(it) },
                             onSetGradeUnboxingMode = { viewModel.setGradeUnboxingMode(it) },
                             onTestUitvalNotification = { viewModel.sendTestUitvalNotification() },
@@ -919,6 +979,10 @@ fun AgendaPlusApp(
             WhatIfBottomSheet(
                 subjectSummary = subject,
                 allSubjects = gradeSummaries,
+                subjectTargetGrades = subjectTargetGrades,
+                onSaveSubjectTargetGrade = { key, target ->
+                    viewModel.setSubjectTargetGrade(key, target)
+                },
                 onDismiss = { viewModel.closeWhatIf() }
             )
         }
@@ -966,13 +1030,38 @@ fun AgendaPlusApp(
                 isOffline = isEffectivelyOffline,
                 commuteModes = commuteModes,
                 morningLockNotificationEnabled = morningLockNotificationEnabled,
+                morningNotificationLeadMinutes = morningNotificationLeadMinutes,
                 onToggleBlock = { type, enabled -> viewModel.toggleTodayBlock(type, enabled) },
                 onMoveBlock = { type, delta -> viewModel.moveTodayBlock(type, delta) },
                 onSearchSchoolAddress = { query -> viewModel.searchSchoolAddresses(query) },
                 onSaveSchoolAddress = { addr -> viewModel.saveSchoolAddress(addr) },
                 onSetBusLine = { line -> viewModel.setBusLineAndTrack(line) },
                 onSaveCommuteModes = { modes -> viewModel.saveCommuteModes(modes) },
-                onSetMorningLockNotificationEnabled = { viewModel.setMorningLockNotificationEnabled(it) },
+                onSetMorningLockNotificationEnabled = { enabled ->
+                    viewModel.setMorningLockNotificationEnabled(enabled)
+                    if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(
+                            rootContext,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        rootNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                },
+                onSetMorningNotificationLeadMinutes = { mins -> viewModel.setMorningNotificationLeadMinutes(mins) },
+                onPreviewMorningNotification = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(
+                            rootContext,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        rootNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        false
+                    } else {
+                        viewModel.previewMorningNotificationNow()
+                    }
+                },
                 onDismiss = { viewModel.closeTodayModifySheet() }
             )
         }

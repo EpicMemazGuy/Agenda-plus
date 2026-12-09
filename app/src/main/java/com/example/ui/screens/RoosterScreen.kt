@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -63,6 +64,7 @@ import com.example.model.AgendaStyle
 import com.example.model.Appointment
 import com.example.model.HomeworkTask
 import com.example.model.KwtSlot
+import com.example.model.LessonNoteAttachment
 import com.example.model.TaskCategory
 import com.example.model.TestPrepChecklist
 import com.example.model.capitalizeSubjectName
@@ -96,7 +98,9 @@ import com.example.ui.components.oneUiSpring
 import com.example.ui.components.oneUiTween
 import com.example.ui.components.rememberAgendaHaptics
 import com.example.ui.components.rememberSubjectDisplay
+import com.example.ui.components.ToetsweekHeatmapCard
 import com.example.ui.components.staggeredEntrance
+import com.example.ui.components.weekKeyForDateIso
 import com.example.ui.dialogs.LessonDetailSheet
 import com.example.ui.theme.MetroCrimson
 import java.text.SimpleDateFormat
@@ -156,6 +160,10 @@ fun RoosterScreen(
     onHeaderCollapsedChange: (Boolean) -> Unit = {},
     studentName: String = "",
     onExportIcs: (IcsScope, String?) -> File? = { _, _ -> null },
+    lessonNotes: List<LessonNoteAttachment> = emptyList(),
+    onAddLessonTextNote: (Appointment, String) -> Unit = { _, _ -> },
+    onAddLessonPhotoNote: (Appointment, Uri, String) -> Unit = { _, _, _ -> },
+    onDeleteLessonNote: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -297,6 +305,12 @@ fun RoosterScreen(
 
     val upcomingTests = remember(appointments, tasks) {
         buildUpcomingTestsList(appointments, tasks)
+    }
+    var selectedToetsweekKey by remember { mutableStateOf<String?>(null) }
+    val filteredUpcomingTests = remember(upcomingTests, selectedToetsweekKey) {
+        val key = selectedToetsweekKey
+        if (key == null) upcomingTests
+        else upcomingTests.filter { weekKeyForDateIso(it.dateIso) == key }
     }
 
     val visibleCustomItems = remember(customScheduleItems, selectedDay, viewMode, days) {
@@ -782,7 +796,14 @@ fun RoosterScreen(
                 )
             ) {
                 if (viewMode == 3) {
-                    if (upcomingTests.isEmpty()) {
+                    item(key = "toetsweek_heatmap") {
+                        ToetsweekHeatmapCard(
+                            tests = upcomingTests,
+                            selectedWeekKey = selectedToetsweekKey,
+                            onSelectWeekKey = { selectedToetsweekKey = it }
+                        )
+                    }
+                    if (filteredUpcomingTests.isEmpty()) {
                         item(key = "toetsen_empty") {
                             Surface(
                                 shape = appCardShape(standard = 20.dp, nothing = 20.dp),
@@ -806,14 +827,22 @@ fun RoosterScreen(
                                     )
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Text(
-                                        text = "Geen geplande toetsen gevonden",
+                                        text = if (selectedToetsweekKey != null) {
+                                            "Geen toetsen in geselecteerde week"
+                                        } else {
+                                            "Geen geplande toetsen gevonden"
+                                        },
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "Aankomende proefwerken, SO's, MO's en deadlines uit Magister verschijnen hier chronologisch.",
+                                        text = if (selectedToetsweekKey != null) {
+                                            "Tik op 'Alles' in het weekoverzicht om alle aankomende toetsen te bekijken."
+                                        } else {
+                                            "Aankomende proefwerken, SO's, MO's en deadlines uit Magister verschijnen hier chronologisch."
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -821,7 +850,7 @@ fun RoosterScreen(
                             }
                         }
                     } else {
-                        itemsIndexed(upcomingTests, key = { _, it -> it.id }) { idx, test ->
+                        itemsIndexed(filteredUpcomingTests, key = { _, it -> it.id }) { idx, test ->
                             val checklist = testPrepChecklists[test.id]
                             UpcomingTestCard(
                                 test = test,
@@ -1416,6 +1445,7 @@ fun RoosterScreen(
             appointment = detailAppt,
             changedDiff = changedLessonDiffs[detailAppt.id],
             isKwtSelectable = isKwtItem,
+            lessonNotes = lessonNotes,
             onDismiss = { selectedLessonForDetail = null },
             onOpenTestPrep = { key, subject, title, toetsstof, targetDateIso ->
                 selectedLessonForDetail = null
@@ -1434,7 +1464,10 @@ fun RoosterScreen(
                 val targetIso = detailAppt.dateIso.takeIf { it.length == 10 } ?: selectedDayItem.dateIso
                 val targetDow = detailAppt.dayOfWeek.takeIf { it in 1..7 } ?: selectedDayItem.dayNumber
                 onAddCustomScheduleItem(targetIso, targetDow)
-            }
+            },
+            onAddTextNote = { appt, text -> onAddLessonTextNote(appt, text) },
+            onAddPhotoNote = { appt, uri, caption -> onAddLessonPhotoNote(appt, uri, caption) },
+            onDeleteNote = onDeleteLessonNote
         )
     }
 }
@@ -2134,7 +2167,7 @@ fun RoosterPeriodCard(
 }
 
 @Composable
-private fun UpcomingTestCard(
+internal fun UpcomingTestCard(
     test: UpcomingTestEntry,
     checklistProgressText: String? = null,
     onClick: () -> Unit = {},

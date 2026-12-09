@@ -60,8 +60,12 @@ object UitvalNotificationHelper {
 
     const val ONGOING_MORNING_CHANNEL_ID = "morning_live_status_channel"
     private const val ONGOING_MORNING_CHANNEL_NAME = "Ochtend Les- & Bus-status"
-    private const val ONGOING_MORNING_CHANNEL_DESC = "Stille lockscreen afteller tijdens schoolochtenden met lokaal en busvertrek."
+    private const val ONGOING_MORNING_CHANNEL_DESC = "Stille lockscreen afteller voor je eerste les met lokaal, uitval, weer en busvertrek."
     private const val ONGOING_MORNING_NOTIF_ID = 82001
+    const val ACTION_REFRESH_MORNING_NOTIF = "com.example.notifications.ACTION_REFRESH_MORNING_NOTIF"
+    private const val MORNING_ALARM_REQ_SHOW = 82011
+    private const val MORNING_ALARM_REQ_REFRESH = 82012
+    private const val MORNING_ALARM_REQ_DISMISS = 82013
 
     fun isWithinQuietHours(nowMinutes: Int, startMinutes: Int, endMinutes: Int): Boolean {
         val wrappedNow = ((nowMinutes % 1440) + 1440) % 1440
@@ -499,27 +503,125 @@ object UitvalNotificationHelper {
         }
     }
 
+    data class MorningNotificationPayload(
+        val title: String,
+        val compactText: String,
+        val expandedText: String,
+        val firstLessonStartMin: Int,
+        val leadMinutes: Int
+    )
+
+    internal fun computeMorningNotificationPayload(
+        appointments: List<Appointment>,
+        busAdvice: com.example.model.SmartBusAdvice?,
+        weatherInfo: com.example.model.WeatherInfo?,
+        leadMinutes: Int = 60,
+        nowMinutes: Int = currentClockMinutes(),
+        todayIso: String = SmartBusPlanner.currentTodayIso(),
+        forcePreview: Boolean = false
+    ): MorningNotificationPayload? {
+        val safeLead = leadMinutes.coerceIn(15, 180)
+        val todayLessons = appointments
+            .filter { it.dateIso.isBlank() || it.dateIso == todayIso }
+            .sortedBy { SmartBusPlanner.parseTimeMinutes(it.startTime) ?: Int.MAX_VALUE }
+
+        val firstActivePair = todayLessons
+            .filter { !it.isCanceled }
+            .mapNotNull { appt ->
+                val startMin = SmartBusPlanner.parseTimeMinutes(appt.startTime) ?: return@mapNotNull null
+                appt to startMin
+            }
+            .minByOrNull { it.second } ?: return null
+
+        val (firstAppt, firstStartMin) = firstActivePair
+        val windowStartMin = (firstStartMin - safeLead).coerceAtLeast(0)
+        val windowEndMin = firstStartMin + 10
+
+        if (!forcePreview && nowMinutes !in windowStartMin..windowEndMin) {
+            return null
+        }
+
+        val diffMin = (firstStartMin - nowMinutes).coerceAtLeast(0)
+        val subject = firstAppt.subjectName.capitalizeSubjectName().ifBlank { "Les" }
+        val roomLabel = firstAppt.classroom.cleanSchoolText()?.let { "Lok. $it" } ?: "Lokaal ?"
+        val countdownLabel = if (diffMin == 0) "Nu" else "over $diffMin min"
+        val title = "$subject $countdownLabel • $roomLabel"
+
+        val canceledToday = todayLessons.filter { it.isCanceled }
+        val uitvalLine = if (canceledToday.isNotEmpty()) {
+            val summary = canceledToday.take(2).joinToString(", ") { c ->
+                val cSubj = c.subjectName.cleanSchoolText() ?: c.title.cleanSchoolText() ?: "Les"
+                "${c.periodIndex}e $cSubj"
+            } + if (canceledToday.size > 2) " +${canceledToday.size - 2}" else ""
+            "Uitval: $summary • Start ${firstAppt.startTime}"
+        } else null
+
+        val weatherLine = weatherInfo?.let { w ->
+            val temp = "${kotlin.math.round(w.temperatureC).toInt()}°C"
+            val cond = w.conditionDutch.takeIf { it.isNotBlank() } ?: ""
+            if (cond.isNotEmpty()) "$temp • $cond" else temp
+        }
+
+        val busLine = busAdvice?.let { advice ->
+            val busStart = SmartBusPlanner.parseTimeMinutes(advice.busDepartureTime)
+            val busWait = if (busStart != null) (busStart - nowMinutes).coerceAtLeast(0) else null
+            if (advice.commuteMode == com.example.model.CommuteModeType.BIKE) {
+                "Fiets: vertrek ${advice.leaveHomeTime} (${advice.rainWarning ?: "droog"})"
+            } else {
+                val waitTxt = if (busWait != null && busWait <= 120) "over $busWait min" else "om ${advice.busDepartureTime}"
+                val delayTxt = if (advice.delayMinutes > 0) " (+${advice.delayMinutes}m)" else ""
+                "Lijn ${advice.busLine} $waitTxt$delayTxt • ${advice.stopName}"
+            }
+        }
+
+        val compactParts = buildList {
+            if (busLine != null) add(busLine) else add("${firstAppt.periodIndex}e uur (${firstAppt.startTime})")
+            if (uitvalLine != null) add(uitvalLine)
+            if (weatherLine != null) add(weatherLine)
+        }
+        val compactText = compactParts.joinToString(" • ")
+
+        val expandedText = buildString {
+            append("Eerste les: $subject (${firstAppt.startTime} - ${firstAppt.endTime}) • $roomLabel")
+            if (uitvalLine != null) append("\n$uitvalLine")
+            if (busLine != null) append("\n$busLine")
+            if (weatherLine != null) append("\nWeer: $weatherLine")
+        }
+
+        return MorningNotificationPayload(
+            title = title,
+            compactText = compactText,
+            expandedText = expandedText,
+            firstLessonStartMin = firstStartMin,
+            leadMinutes = safeLead
+        )
+    }
+
     fun postOrUpdateMorningOngoingNotification(
         context: Context,
         appointments: List<Appointment>,
         busAdvice: com.example.model.SmartBusAdvice?,
+        weatherInfo: com.example.model.WeatherInfo? = AppPreferencesStore(context).loadWeatherInfoCache(),
         nowMinutes: Int = currentClockMinutes(),
-        todayIso: String = SmartBusPlanner.currentTodayIso()
+        todayIso: String = SmartBusPlanner.currentTodayIso(),
+        forcePreview: Boolean = false
     ) {
         val store = AppPreferencesStore(context)
-        if (!store.isMorningLockNotificationEnabled() || nowMinutes !in (6 * 60)..(12 * 60)) {
+        if (!store.isMorningLockNotificationEnabled() && !forcePreview) {
             cancelMorningOngoingNotification(context)
             return
         }
-        val nextLesson = appointments
-            .filter { (it.dateIso.isBlank() || it.dateIso == todayIso) && !it.isCanceled }
-            .mapNotNull { appt ->
-                val startMin = SmartBusPlanner.parseTimeMinutes(appt.startTime) ?: return@mapNotNull null
-                if (startMin + 5 < nowMinutes) null else appt to startMin
-            }
-            .minByOrNull { it.second }
 
-        if (nextLesson == null) {
+        val payload = computeMorningNotificationPayload(
+            appointments = appointments,
+            busAdvice = busAdvice,
+            weatherInfo = weatherInfo,
+            leadMinutes = store.getMorningNotificationLeadMinutes(),
+            nowMinutes = nowMinutes,
+            todayIso = todayIso,
+            forcePreview = forcePreview
+        )
+        if (payload == null) {
             cancelMorningOngoingNotification(context)
             return
         }
@@ -527,40 +629,107 @@ object UitvalNotificationHelper {
         if (!hasNotificationPermission(context)) return
         ensureChannel(context)
 
-        val (appt, startMin) = nextLesson
-        val diffMin = (startMin - nowMinutes).coerceAtLeast(0)
-        val subject = appt.subjectName.capitalizeSubjectName().ifBlank { "Les" }
-        val roomLabel = appt.classroom.cleanSchoolText()?.let { "Lok. $it" } ?: "Lokaal ?"
-        val countdownLabel = if (diffMin == 0) "Nu" else "over $diffMin min"
-        val title = "$subject $countdownLabel • $roomLabel"
-
-        val busPart = busAdvice?.let { advice ->
-            val busStart = SmartBusPlanner.parseTimeMinutes(advice.busDepartureTime)
-            val busWait = if (busStart != null) (busStart - nowMinutes).coerceAtLeast(0) else null
-            if (advice.commuteMode == com.example.model.CommuteModeType.BIKE) {
-                "Fiets vertrek om ${advice.leaveHomeTime} (${advice.rainWarning ?: "droog weer"})"
-            } else {
-                val waitTxt = if (busWait != null && busWait <= 90) "over $busWait min" else "om ${advice.busDepartureTime}"
-                val delayTxt = if (advice.delayMinutes > 0) " (+${advice.delayMinutes}m)" else ""
-                "Lijn ${advice.busLine} $waitTxt$delayTxt • ${advice.stopName}"
-            }
-        } ?: "${appt.periodIndex}e uur (${appt.startTime} - ${appt.endTime})"
-
-        val notification = NotificationCompat.Builder(context, ONGOING_MORNING_CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, ONGOING_MORNING_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_uitval)
-            .setContentTitle(title)
-            .setContentText(busPart)
-            .setOngoing(true)
+            .setContentTitle(payload.title)
+            .setContentText(payload.compactText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(payload.expandedText))
+            .setOngoing(!forcePreview)
+            .setAutoCancel(forcePreview)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(mainPendingIntent(context, ONGOING_MORNING_NOTIF_ID))
-            .build()
 
         try {
-            NotificationManagerCompat.from(context).notify(ONGOING_MORNING_NOTIF_ID, notification)
+            NotificationManagerCompat.from(context).notify(ONGOING_MORNING_NOTIF_ID, builder.build())
         } catch (_: SecurityException) {
         }
+    }
+
+    fun rescheduleMorningNotificationAlarms(
+        context: Context,
+        appointments: List<Appointment>,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? android.app.AlarmManager ?: return
+        val reqCodes = listOf(MORNING_ALARM_REQ_SHOW, MORNING_ALARM_REQ_REFRESH, MORNING_ALARM_REQ_DISMISS)
+        reqCodes.forEach { code ->
+            val intent = Intent(context, com.example.automation.LessonDndReceiver::class.java).apply {
+                action = ACTION_REFRESH_MORNING_NOTIF
+            }
+            val pi = PendingIntent.getBroadcast(
+                context,
+                code,
+                intent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (pi != null) {
+                alarmManager.cancel(pi)
+            }
+        }
+
+        val store = AppPreferencesStore(context)
+        if (!store.isMorningLockNotificationEnabled()) return
+
+        val leadMinutes = store.getMorningNotificationLeadMinutes()
+        val tz = java.util.TimeZone.getTimeZone("Europe/Amsterdam")
+
+        // Find the next upcoming first active lesson of a school day (today or upcoming days)
+        val firstLessonsByDay = appointments
+            .filter { !it.isCanceled && it.dateIso.length == 10 }
+            .groupBy { it.dateIso }
+            .mapNotNull { (dateIso, list) ->
+                val earliest = list.mapNotNull { appt ->
+                    val startMs = com.example.automation.CalendarBridgeManager.parseAmsterdamDateTimeMs(dateIso, appt.startTime, tz)
+                        ?: return@mapNotNull null
+                    appt to startMs
+                }.minByOrNull { it.second }
+                earliest
+            }
+            .sortedBy { it.second }
+
+        val target = firstLessonsByDay.firstOrNull { (_, startMs) -> startMs + 10 * 60_000L > nowMs }
+            ?: return
+
+        val firstStartMs = target.second
+        val showAtMs = firstStartMs - leadMinutes * 60_000L
+        val dismissAtMs = firstStartMs + 11 * 60_000L
+
+        fun scheduleAt(triggerMs: Long, reqCode: Int) {
+            if (triggerMs <= nowMs) return
+            val intent = Intent(context, com.example.automation.LessonDndReceiver::class.java).apply {
+                action = ACTION_REFRESH_MORNING_NOTIF
+            }
+            val pi = PendingIntent.getBroadcast(
+                context,
+                reqCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+                    alarmManager.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, triggerMs, pi)
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    alarmManager.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, triggerMs, pi)
+                } else {
+                    alarmManager.setExact(android.app.AlarmManager.RTC_WAKEUP, triggerMs, pi)
+                }
+            } catch (_: SecurityException) {
+                alarmManager.set(android.app.AlarmManager.RTC_WAKEUP, triggerMs, pi)
+            }
+        }
+
+        if (nowMs < showAtMs) {
+            scheduleAt(showAtMs, MORNING_ALARM_REQ_SHOW)
+        } else {
+            // Inside the active morning window: schedule an updated countdown tick in 10 minutes
+            val nextTick = (nowMs + 10 * 60_000L).coerceAtMost(firstStartMs)
+            if (nextTick < firstStartMs) {
+                scheduleAt(nextTick, MORNING_ALARM_REQ_REFRESH)
+            }
+        }
+        scheduleAt(dismissAtMs, MORNING_ALARM_REQ_DISMISS)
     }
 
     fun cancelMorningOngoingNotification(context: Context) {

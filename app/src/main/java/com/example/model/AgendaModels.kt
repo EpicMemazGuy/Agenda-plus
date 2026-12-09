@@ -832,3 +832,15 @@ data class JumboCardConfig(
     val updatedAtMs: Long = 0L,
     val cardTitle: String = "Jumbo Plus kaart"
 )
+
+data class LessonNoteAttachment(
+    val id: String,
+    val subjectCode: String,
+    val subjectName: String,
+    val dateIso: String,
+    val appointmentId: Long,
+    val lessonTitle: String,
+    val noteText: String,
+    val photoFileName: String? = null,
+    val createdAtMs: Long = System.currentTimeMillis()
+)

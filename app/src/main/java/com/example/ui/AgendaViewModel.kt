@@ -83,6 +83,9 @@ class AgendaViewModel(application: Application) : AndroidViewModel(application) 
     val commuteModes: StateFlow<List<CommuteModeConfig>> = repository.commuteModes
     val activeCommuteModeId: StateFlow<String> = repository.activeCommuteModeId
     val morningLockNotificationEnabled: StateFlow<Boolean> = repository.morningLockNotificationEnabled
+    val morningNotificationLeadMinutes: StateFlow<Int> = repository.morningNotificationLeadMinutes
+    val subjectTargetGrades: StateFlow<Map<String, Double>> = repository.subjectTargetGrades
+    val lessonNotes: StateFlow<List<LessonNoteAttachment>> = repository.lessonNotes
     val weeklyFocusMinutes: StateFlow<Int> = repository.weeklyFocusMinutes
     val changedLessonDiffs: StateFlow<Map<Long, String>> = repository.changedLessonDiffs
     val smartBusAdvice: StateFlow<SmartBusAdvice?> = repository.smartBusAdvice
@@ -373,6 +376,27 @@ class AgendaViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setMorningLockNotificationEnabled(enabled: Boolean) {
         repository.setMorningLockNotificationEnabled(enabled)
+    }
+
+    fun setMorningNotificationLeadMinutes(minutes: Int) {
+        repository.setMorningNotificationLeadMinutes(minutes)
+    }
+
+    fun previewMorningNotificationNow(): Boolean =
+        repository.previewMorningNotificationNow()
+
+    fun setSubjectTargetGrade(subjectKey: String, target: Double) {
+        repository.setSubjectTargetGrade(subjectKey, target)
+    }
+
+    fun addLessonTextNote(appointment: Appointment, noteText: String): Result<LessonNoteAttachment> =
+        repository.addLessonTextNote(appointment, noteText)
+
+    fun addLessonPhotoNote(appointment: Appointment, uri: Uri, caption: String = ""): Result<LessonNoteAttachment> =
+        repository.addLessonPhotoNote(appointment, uri, caption)
+
+    fun deleteLessonNote(noteId: String) {
+        repository.deleteLessonNote(noteId)
     }
 
     fun recordFocusMinutesCompleted(minutes: Int, completedTaskId: String? = null) {

@@ -38,6 +38,7 @@ import com.example.ui.components.LocalSubjectCustomizationState
 import com.example.ui.components.NothingAwareDivider
 import com.example.ui.components.NothingConcentricGradeRing
 import com.example.ui.components.OneUiPillBadge
+import com.example.ui.components.SubjectGradeTrendCard
 import com.example.ui.components.agendaPressable
 import com.example.ui.components.appButtonShape
 import com.example.ui.components.appCardShape
@@ -95,6 +96,8 @@ fun CijfersScreen(
     isRefreshing: Boolean = false,
     gradeUnboxingEnabled: Boolean = true,
     unboxedGradeIds: Set<String> = emptySet(),
+    subjectTargetGrades: Map<String, Double> = emptyMap(),
+    onSetSubjectTargetGrade: (String, Double) -> Unit = { _, _ -> },
     onOpenWhatIf: (SubjectGradeSummary) -> Unit,
     onOpenExportSheet: () -> Unit = {},
     onOpenOvergangsSimulator: () -> Unit = {},
@@ -435,8 +438,15 @@ fun CijfersScreen(
                 items = filteredSummaries,
                 key = { _, it -> it.subjectCode + "_" + it.subjectName }
             ) { idx, summary ->
+                val subjectKey = remember(summary) {
+                    summary.subjectCode.ifBlank { summary.subjectName }.trim().lowercase(Locale.ROOT)
+                }
                 SubjectGradeCard(
                     summary = summary,
+                    targetGoal = subjectTargetGrades[subjectKey] ?: 5.5,
+                    onTargetGoalChange = { newTarget ->
+                        onSetSubjectTargetGrade(subjectKey, newTarget)
+                    },
                     gradeUnboxingEnabled = gradeUnboxingEnabled,
                     unboxedGradeIds = unboxedGradeIds,
                     onWhatIfClick = { onOpenWhatIf(summary) },
@@ -452,6 +462,8 @@ fun CijfersScreen(
 @Composable
 fun SubjectGradeCard(
     summary: SubjectGradeSummary,
+    targetGoal: Double = 5.5,
+    onTargetGoalChange: (Double) -> Unit = {},
     gradeUnboxingEnabled: Boolean = true,
     unboxedGradeIds: Set<String> = emptySet(),
     onWhatIfClick: () -> Unit,
@@ -675,6 +687,16 @@ fun SubjectGradeCard(
                     NothingAwareDivider(
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         insetStart = if (isOneUi85) 12.dp else 0.dp
+                    )
+
+                    SubjectGradeTrendCard(
+                        subjectCode = summary.subjectCode,
+                        grades = summary.grades,
+                        targetGoal = targetGoal,
+                        onTargetGoalChange = onTargetGoalChange,
+                        primaryTextColor = primaryTextColor,
+                        secondaryTextColor = secondaryTextColor,
+                        onColoredBackground = onMetroColored
                     )
 
                     summary.grades.forEachIndexed { gradeIdx, grade ->

@@ -130,6 +130,15 @@ class AgendaRepository(private val context: Context? = null) {
     private val _morningLockNotificationEnabled = MutableStateFlow(prefs?.isMorningLockNotificationEnabled() ?: true)
     val morningLockNotificationEnabled: StateFlow<Boolean> = _morningLockNotificationEnabled.asStateFlow()
 
+    private val _morningNotificationLeadMinutes = MutableStateFlow(prefs?.getMorningNotificationLeadMinutes() ?: 60)
+    val morningNotificationLeadMinutes: StateFlow<Int> = _morningNotificationLeadMinutes.asStateFlow()
+
+    private val _subjectTargetGrades = MutableStateFlow(prefs?.getSubjectTargetGrades() ?: emptyMap())
+    val subjectTargetGrades: StateFlow<Map<String, Double>> = _subjectTargetGrades.asStateFlow()
+
+    private val _lessonNotes = MutableStateFlow(context?.let { LessonNotesStore.loadNotes(it) } ?: emptyList())
+    val lessonNotes: StateFlow<List<LessonNoteAttachment>> = _lessonNotes.asStateFlow()
+
     private val _weeklyFocusMinutes = MutableStateFlow(prefs?.getWeeklyFocusMinutes() ?: 0)
     val weeklyFocusMinutes: StateFlow<Int> = _weeklyFocusMinutes.asStateFlow()
 
@@ -548,6 +557,54 @@ class AgendaRepository(private val context: Context? = null) {
         } else {
             recalculateSmartBusAndBridges()
         }
+        context?.let { UitvalNotificationHelper.rescheduleMorningNotificationAlarms(it, _appointments.value) }
+    }
+
+    fun setMorningNotificationLeadMinutes(minutes: Int) {
+        val clamped = minutes.coerceIn(15, 180)
+        _morningNotificationLeadMinutes.value = clamped
+        prefs?.setMorningNotificationLeadMinutes(clamped)
+        recalculateSmartBusAndBridges()
+        context?.let { UitvalNotificationHelper.rescheduleMorningNotificationAlarms(it, _appointments.value) }
+    }
+
+    fun previewMorningNotificationNow(): Boolean {
+        val ctx = context ?: return false
+        if (!UitvalNotificationHelper.hasNotificationPermission(ctx)) return false
+        val weather = _weatherInfo.value ?: prefs?.loadWeatherInfoCache()
+        UitvalNotificationHelper.postOrUpdateMorningOngoingNotification(
+            context = ctx,
+            appointments = _appointments.value,
+            busAdvice = _smartBusAdvice.value,
+            weatherInfo = weather,
+            forcePreview = true
+        )
+        return true
+    }
+
+    fun setSubjectTargetGrade(subjectKey: String, target: Double) {
+        prefs?.setSubjectTargetGrade(subjectKey, target)
+        _subjectTargetGrades.value = prefs?.getSubjectTargetGrades() ?: _subjectTargetGrades.value
+        notifyLocalDataChanged()
+    }
+
+    fun addLessonTextNote(appointment: Appointment, noteText: String): Result<LessonNoteAttachment> {
+        val ctx = context ?: return Result.failure(IllegalStateException("Context ontbreekt"))
+        return LessonNotesStore.addTextNote(ctx, appointment, noteText).onSuccess {
+            _lessonNotes.value = LessonNotesStore.loadNotes(ctx)
+        }
+    }
+
+    fun addLessonPhotoNote(appointment: Appointment, uri: Uri, caption: String = ""): Result<LessonNoteAttachment> {
+        val ctx = context ?: return Result.failure(IllegalStateException("Context ontbreekt"))
+        return LessonNotesStore.addPhotoNote(ctx, appointment, uri, caption).onSuccess {
+            _lessonNotes.value = LessonNotesStore.loadNotes(ctx)
+        }
+    }
+
+    fun deleteLessonNote(noteId: String) {
+        val ctx = context ?: return
+        _lessonNotes.value = LessonNotesStore.deleteNote(ctx, noteId)
     }
 
     fun recordFocusMinutesCompleted(minutes: Int, completedTaskId: String? = null) {
@@ -642,8 +699,10 @@ class AgendaRepository(private val context: Context? = null) {
             UitvalNotificationHelper.postOrUpdateMorningOngoingNotification(
                 context = ctx,
                 appointments = _appointments.value,
-                busAdvice = advice
+                busAdvice = advice,
+                weatherInfo = _weatherInfo.value ?: prefs?.loadWeatherInfoCache()
             )
+            UitvalNotificationHelper.rescheduleMorningNotificationAlarms(ctx, _appointments.value)
             NothingGlyphBridge.updateGlyphCountdown(
                 context = ctx,
                 appointments = _appointments.value,
@@ -1053,6 +1112,7 @@ class AgendaRepository(private val context: Context? = null) {
             val info = weatherClient.fetchCurrentWeather(loc.cityName, loc.latitude, loc.longitude)
             if (info != null) {
                 _weatherInfo.value = info
+                prefs?.saveWeatherInfoCache(info)
                 recalculateSmartBusAndBridges()
             }
         } finally {
@@ -1074,6 +1134,8 @@ class AgendaRepository(private val context: Context? = null) {
             val info = weatherClient.fetchCurrentWeather(city, lat, lon)
             if (info != null) {
                 _weatherInfo.value = info
+                prefs?.saveWeatherInfoCache(info)
+                recalculateSmartBusAndBridges()
             }
         } finally {
             _isWeatherLoading.value = false

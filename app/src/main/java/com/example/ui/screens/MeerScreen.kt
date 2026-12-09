@@ -117,6 +117,8 @@ fun MeerScreen(
     smartBusAlertsEnabled: Boolean = true,
     busWalkMinutes: Int = 5,
     busArrivalBufferMinutes: Int = 10,
+    morningLockNotificationEnabled: Boolean = true,
+    morningNotificationLeadMinutes: Int = 60,
     gradeUnboxingEnabled: Boolean = true,
     gradeUnboxingMode: GradeUnboxingMode = GradeUnboxingMode.CASE_OPENING,
     onSelectSection: (MeerSection) -> Unit,
@@ -144,6 +146,9 @@ fun MeerScreen(
     onSetSmartBusAlertsEnabled: (Boolean) -> Unit = {},
     onSetBusWalkMinutes: (Int) -> Unit = {},
     onSetBusArrivalBufferMinutes: (Int) -> Unit = {},
+    onSetMorningLockNotificationEnabled: (Boolean) -> Unit = {},
+    onSetMorningNotificationLeadMinutes: (Int) -> Unit = {},
+    onPreviewMorningNotification: () -> Boolean = { false },
     onSetGradeUnboxingEnabled: (Boolean) -> Unit = {},
     onSetGradeUnboxingMode: (GradeUnboxingMode) -> Unit = {},
     onTestUitvalNotification: () -> Boolean,
@@ -744,6 +749,8 @@ fun MeerScreen(
                     smartBusAlertsEnabled = smartBusAlertsEnabled,
                     busWalkMinutes = busWalkMinutes,
                     busArrivalBufferMinutes = busArrivalBufferMinutes,
+                    morningLockNotificationEnabled = morningLockNotificationEnabled,
+                    morningNotificationLeadMinutes = morningNotificationLeadMinutes,
                     gradeUnboxingEnabled = gradeUnboxingEnabled,
                     gradeUnboxingMode = gradeUnboxingMode,
                     onSetAgendaStyle = onSetAgendaStyle,
@@ -765,6 +772,9 @@ fun MeerScreen(
                     onSetSmartBusAlertsEnabled = onSetSmartBusAlertsEnabled,
                     onSetBusWalkMinutes = onSetBusWalkMinutes,
                     onSetBusArrivalBufferMinutes = onSetBusArrivalBufferMinutes,
+                    onSetMorningLockNotificationEnabled = onSetMorningLockNotificationEnabled,
+                    onSetMorningNotificationLeadMinutes = onSetMorningNotificationLeadMinutes,
+                    onPreviewMorningNotification = onPreviewMorningNotification,
                     onSetGradeUnboxingEnabled = onSetGradeUnboxingEnabled,
                     onSetGradeUnboxingMode = onSetGradeUnboxingMode,
                     onTestUitvalNotification = onTestUitvalNotification,
@@ -944,6 +954,8 @@ private fun MeerSettingsView(
     smartBusAlertsEnabled: Boolean,
     busWalkMinutes: Int,
     busArrivalBufferMinutes: Int,
+    morningLockNotificationEnabled: Boolean = true,
+    morningNotificationLeadMinutes: Int = 60,
     gradeUnboxingEnabled: Boolean,
     gradeUnboxingMode: GradeUnboxingMode,
     onSetAgendaStyle: (AgendaStyle) -> Unit,
@@ -965,6 +977,9 @@ private fun MeerSettingsView(
     onSetSmartBusAlertsEnabled: (Boolean) -> Unit,
     onSetBusWalkMinutes: (Int) -> Unit,
     onSetBusArrivalBufferMinutes: (Int) -> Unit,
+    onSetMorningLockNotificationEnabled: (Boolean) -> Unit = {},
+    onSetMorningNotificationLeadMinutes: (Int) -> Unit = {},
+    onPreviewMorningNotification: () -> Boolean = { false },
     onSetGradeUnboxingEnabled: (Boolean) -> Unit,
     onSetGradeUnboxingMode: (GradeUnboxingMode) -> Unit,
     onTestUitvalNotification: () -> Boolean,
@@ -1456,6 +1471,61 @@ private fun MeerSettingsView(
                             }
                         }
                     }
+
+                    NothingAwareDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+
+                    SettingsSwitchRow(
+                        title = "Live Ochtend- & Reistijdmelding",
+                        subtitle = "Toont lokaal, Uitval-updates, weer & busafteller vóór je 1e les",
+                        checked = morningLockNotificationEnabled,
+                        onCheckedChange = onSetMorningLockNotificationEnabled,
+                        tag = "settings_morning_notif_switch"
+                    )
+
+                    if (morningLockNotificationEnabled) {
+                        Text(
+                            text = "Start voor 1e les (${morningNotificationLeadMinutes} min — standaard 1 uur)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                30 to "30 min",
+                                45 to "45 min",
+                                60 to "1 uur",
+                                90 to "90 min",
+                                120 to "2 uur"
+                            ).forEach { (mins, lbl) ->
+                                FilterChip(
+                                    selected = morningNotificationLeadMinutes == mins,
+                                    onClick = { onSetMorningNotificationLeadMinutes(mins) },
+                                    label = { Text(lbl) },
+                                    modifier = Modifier.testTag("settings_morning_lead_chip_$mins")
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val ok = onPreviewMorningNotification()
+                                testMsg = if (ok) {
+                                    "Live ochtendmelding voorbeeld verzonden."
+                                } else {
+                                    "Geen schooldag gevonden of meldingsrechten ontbreken."
+                                }
+                            },
+                            shape = RoundedCornerShape(percent = 50),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_preview_morning_notif_button")
+                        ) {
+                            Icon(Icons.Default.WbTwilight, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Voorbeeld ochtendmelding")
+                        }
+                    }
+
+                    NothingAwareDivider(color = MaterialTheme.colorScheme.surfaceVariant)
 
                     OutlinedButton(
                         onClick = {

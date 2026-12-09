@@ -114,7 +114,7 @@ class ScheduleSyncWorker(
             val weatherLoc = store.getWeatherLocation()
             val weatherInfo = runCatching {
                 WeatherClient().fetchCurrentWeather(weatherLoc.cityName, weatherLoc.latitude, weatherLoc.longitude)
-            }.getOrNull()
+            }.getOrNull()?.also { store.saveWeatherInfoCache(it) } ?: store.loadWeatherInfoCache()
 
             val advice = SmartBusPlanner.computeAdvice(
                 todayAppointments = cleaned,
@@ -155,8 +155,10 @@ class ScheduleSyncWorker(
             UitvalNotificationHelper.postOrUpdateMorningOngoingNotification(
                 context = applicationContext,
                 appointments = cleaned,
-                busAdvice = advice
+                busAdvice = advice,
+                weatherInfo = weatherInfo
             )
+            UitvalNotificationHelper.rescheduleMorningNotificationAlarms(applicationContext, cleaned)
 
             NothingGlyphBridge.updateGlyphCountdown(
                 context = applicationContext,

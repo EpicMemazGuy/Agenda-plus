@@ -39,6 +39,7 @@ fun TodayModifySheet(
     isOffline: Boolean,
     commuteModes: List<CommuteModeConfig> = emptyList(),
     morningLockNotificationEnabled: Boolean = true,
+    morningNotificationLeadMinutes: Int = 60,
     onToggleBlock: (TodayBlockType, Boolean) -> Unit,
     onMoveBlock: (TodayBlockType, Int) -> Unit,
     onSearchSchoolAddress: suspend (String) -> List<SchoolAddress>,
@@ -46,6 +47,8 @@ fun TodayModifySheet(
     onSetBusLine: (String) -> Unit,
     onSaveCommuteModes: (List<CommuteModeConfig>) -> Unit = {},
     onSetMorningLockNotificationEnabled: (Boolean) -> Unit = {},
+    onSetMorningNotificationLeadMinutes: (Int) -> Unit = {},
+    onPreviewMorningNotification: () -> Boolean = { false },
     onDismiss: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -59,6 +62,7 @@ fun TodayModifySheet(
     var bikeMinutesInput by remember(commuteModes) {
         mutableStateOf((commuteModes.firstOrNull { it.type == CommuteModeType.BIKE }?.bikeMinutes ?: 25).toString())
     }
+    var previewFeedback by remember { mutableStateOf<String?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -374,6 +378,68 @@ fun TodayModifySheet(
                             onCheckedChange = onSetMorningLockNotificationEnabled,
                             modifier = Modifier.testTag("toggle_morning_lock_notif")
                         )
+                    }
+
+                    if (morningLockNotificationEnabled) {
+                        val leadLabel = if (morningNotificationLeadMinutes == 60) {
+                            "1 uur (standaard)"
+                        } else if (morningNotificationLeadMinutes == 120) {
+                            "2 uur"
+                        } else {
+                            "$morningNotificationLeadMinutes min"
+                        }
+                        Text(
+                            text = "Verschijnt voor 1e les: $leadLabel",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("morning_notif_lead_chips"),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                30 to "30m",
+                                45 to "45m",
+                                60 to "1u",
+                                90 to "90m",
+                                120 to "2u"
+                            ).forEach { (mins, lbl) ->
+                                FilterChip(
+                                    selected = morningNotificationLeadMinutes == mins,
+                                    onClick = { onSetMorningNotificationLeadMinutes(mins) },
+                                    label = { Text(lbl) },
+                                    modifier = Modifier.testTag("morning_lead_chip_$mins")
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val ok = onPreviewMorningNotification()
+                                previewFeedback = if (ok) {
+                                    "Voorbeeldmelding geplaatst op je vergrendelscherm."
+                                } else {
+                                    "Geen lesdag gevonden of meldingsrechten niet verleend."
+                                }
+                            },
+                            shape = RoundedCornerShape(percent = 50),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("preview_morning_notif_button")
+                        ) {
+                            Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Voorbeeld ochtendmelding tonen")
+                        }
+                        previewFeedback?.let { msg ->
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
             }

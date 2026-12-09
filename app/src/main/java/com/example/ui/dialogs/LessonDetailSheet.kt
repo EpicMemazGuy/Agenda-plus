@@ -1,22 +1,38 @@
 package com.example.ui.dialogs
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.data.LessonNotesStore
 import com.example.model.Appointment
+import com.example.model.LessonNoteAttachment
 import com.example.model.cleanSchoolText
 import com.example.ui.components.OneUiPillBadge
 import com.example.ui.components.appButtonShape
@@ -31,6 +47,8 @@ import com.example.ui.components.isWindowsPhone
 import com.example.ui.components.nothingCardBorder
 import com.example.ui.components.rememberAgendaHaptics
 import com.example.ui.components.rememberSubjectDisplay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -38,12 +56,17 @@ fun LessonDetailSheet(
     appointment: Appointment,
     changedDiff: String? = null,
     isKwtSelectable: Boolean = false,
+    lessonNotes: List<LessonNoteAttachment> = emptyList(),
     onDismiss: () -> Unit,
     onOpenTestPrep: (key: String, subject: String, title: String, toetsstof: String, targetDateIso: String?) -> Unit = { _, _, _, _, _ -> },
     onOpenKwtSlot: (Appointment) -> Unit = {},
     onEditSubject: (code: String, detectedName: String) -> Unit = { _, _ -> },
-    onPlanStudyBlock: (Appointment) -> Unit = {}
+    onPlanStudyBlock: (Appointment) -> Unit = {},
+    onAddTextNote: (Appointment, String) -> Unit = { _, _ -> },
+    onAddPhotoNote: (Appointment, Uri, String) -> Unit = { _, _, _ -> },
+    onDeleteNote: (String) -> Unit = {}
 ) {
+    val context = LocalContext.current
     val haptics = rememberAgendaHaptics()
     val windowsPhone = isWindowsPhone
     val subjDisplay = rememberSubjectDisplay(
@@ -57,6 +80,34 @@ fun LessonDetailSheet(
         ?: appointment.teacherInitials.cleanSchoolText()
         ?: "Docent onbekend"
     val cleanHomework = appointment.homework.cleanSchoolText()
+
+    var noteDraft by remember(appointment.id) { mutableStateOf("") }
+    var fullScreenPhotoNote by remember { mutableStateOf<LessonNoteAttachment?>(null) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            haptics.confirm()
+            onAddPhotoNote(appointment, uri, noteDraft.trim())
+            noteDraft = ""
+        }
+    }
+
+    val thisLessonNotes = remember(lessonNotes, appointment.id, appointment.dateIso, subjDisplay) {
+        lessonNotes.filter { note ->
+            note.appointmentId == appointment.id ||
+                (note.dateIso == appointment.dateIso &&
+                    LessonNotesStore.matchesSubject(note, subjDisplay.normalizedCode, subjDisplay.displayName))
+        }
+    }
+    val earlierSubjectNotes = remember(lessonNotes, thisLessonNotes, subjDisplay) {
+        val currentIds = thisLessonNotes.map { it.id }.toSet()
+        lessonNotes.filter { note ->
+            note.id !in currentIds &&
+                LessonNotesStore.matchesSubject(note, subjDisplay.normalizedCode, subjDisplay.displayName)
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -259,6 +310,142 @@ fun LessonDetailSheet(
                 }
             }
 
+            // Whiteboard Photos & Quick Lesson Notes (automatically tagged to subject)
+            Surface(
+                shape = appCardShape(standard = 18.dp, nothing = 20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = nothingCardBorder(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("lesson_notes_section")
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.PhotoCamera,
+                                contentDescription = null,
+                                tint = subjectColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Lesnotities & Bordfoto's",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        OneUiPillBadge(text = subjDisplay.displayName)
+                    }
+
+                    OutlinedTextField(
+                        value = noteDraft,
+                        onValueChange = { noteDraft = it },
+                        label = { Text("Snelle lesnotitie of bijschrift") },
+                        placeholder = { Text("Bijv. formules van het bord, blz. 42...") },
+                        singleLine = false,
+                        maxLines = 3,
+                        shape = appInnerCardShape(standard = 14.dp, nothing = 14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("lesson_note_input")
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = {
+                                val cleaned = noteDraft.trim()
+                                if (cleaned.isNotEmpty()) {
+                                    haptics.confirm()
+                                    onAddTextNote(appointment, cleaned)
+                                    noteDraft = ""
+                                }
+                            },
+                            enabled = noteDraft.isNotBlank(),
+                            shape = appButtonShape(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("lesson_note_save_button")
+                        ) {
+                            Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Bewaar notitie", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                haptics.tick()
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            shape = appButtonShape(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("lesson_note_add_photo_button")
+                        ) {
+                            Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Bordfoto", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
+                    if (thisLessonNotes.isNotEmpty()) {
+                        thisLessonNotes.forEach { note ->
+                            LessonNoteItemRow(
+                                note = note,
+                                accentColor = subjectColor,
+                                onViewPhoto = { fullScreenPhotoNote = note },
+                                onDelete = {
+                                    haptics.tick()
+                                    onDeleteNote(note.id)
+                                }
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Nog geen eigen notities of bordfoto's voor deze les.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    if (earlierSubjectNotes.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                        Text(
+                            text = "Eerdere notities voor ${subjDisplay.displayName} (${earlierSubjectNotes.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = subjectColor
+                        )
+                        earlierSubjectNotes.take(5).forEach { note ->
+                            LessonNoteItemRow(
+                                note = note,
+                                accentColor = subjectColor,
+                                onViewPhoto = { fullScreenPhotoNote = note },
+                                onDelete = {
+                                    haptics.tick()
+                                    onDeleteNote(note.id)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
             // Action Buttons
             if (appointment.isTestOrExam && !appointment.isCanceled) {
                 Button(
@@ -343,4 +530,170 @@ fun LessonDetailSheet(
             }
         }
     }
+
+    fullScreenPhotoNote?.let { photoNote ->
+        val fullBitmap by produceState<android.graphics.Bitmap?>(initialValue = null, photoNote.photoFileName) {
+            value = withContext(Dispatchers.IO) {
+                photoNote.photoFileName?.let { LessonNotesStore.loadPhotoBitmap(context, it) }
+            }
+        }
+        Dialog(
+            onDismissRequest = { fullScreenPhotoNote = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("lesson_note_photo_dialog"),
+                color = Color.Black
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    val bmp = fullBitmap
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = photoNote.noteText.ifBlank { "Bordfoto ${photoNote.subjectName}" },
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            modifier = Modifier.align(Alignment.Center)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { fullScreenPhotoNote = null },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(16.dp)
+                            .size(48.dp)
+                            .background(Color.Black.copy(alpha = 0.6f), CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Sluit bordfoto",
+                            tint = Color.White
+                        )
+                    }
+
+                    if (photoNote.noteText.isNotBlank() || photoNote.dateIso.isNotBlank()) {
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.65f),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text(
+                                    text = "${photoNote.subjectName} • ${photoNote.dateIso}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White.copy(alpha = 0.8f)
+                                )
+                                if (photoNote.noteText.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = photoNote.noteText,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
+
+@Composable
+private fun LessonNoteItemRow(
+    note: LessonNoteAttachment,
+    accentColor: Color,
+    onViewPhoto: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val context = LocalContext.current
+    val thumbBitmap by produceState<android.graphics.Bitmap?>(initialValue = null, note.photoFileName) {
+        value = withContext(Dispatchers.IO) {
+            note.photoFileName?.let { LessonNotesStore.loadPhotoBitmap(context, it, maxWidth = 420, maxHeight = 420) }
+        }
+    }
+    val itemShape = appInnerCardShape(standard = 14.dp, nothing = 14.dp)
+
+    Surface(
+        shape = itemShape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.22f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("lesson_note_item_${note.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (note.photoFileName != null) {
+                val bmp = thumbBitmap
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(appThumbnailShape(standard = 10.dp, nothing = 10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                        .clickable(onClick = onViewPhoto),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "Bordfoto bekijken",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Image,
+                            contentDescription = "Bordfoto",
+                            tint = accentColor
+                        )
+                    }
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = note.dateIso.ifBlank { "Notitie" },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accentColor,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = note.noteText.ifBlank { "Bordfoto bijlage" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("lesson_note_delete_${note.id}")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.DeleteOutline,
+                    contentDescription = "Notitie verwijderen",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+

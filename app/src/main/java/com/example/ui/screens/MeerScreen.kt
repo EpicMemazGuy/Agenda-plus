@@ -28,8 +28,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.Lifecycle
@@ -42,9 +40,6 @@ import com.example.ui.components.WebSyncCard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.ui.unit.sp
@@ -220,7 +215,6 @@ fun MeerScreen(
         }
     }
     val unreadMessagesCount = messages.count { !it.isRead }
-    var showPromoVideoDialog by remember { mutableStateOf(false) }
     val oneUiInsets = LocalOneUiScreenInsets.current
 
     Column(
@@ -585,17 +579,6 @@ fun MeerScreen(
                         )
                     }
 
-                    item(key = "meer_promo_video") {
-                        MeerMenuTile(
-                            title = "Bekijk Promo Video (115 BPM)",
-                            subtitle = "9:16 Motion Graphics • Nothing OS • Rozovoye Vino beat",
-                            icon = Icons.Default.PlayCircle,
-                            badgeText = if (oneUiMode) "Nieuw" else "NIEUW",
-                            onClick = { showPromoVideoDialog = true },
-                            tag = "meer_tile_promo_video"
-                        )
-                    }
-
                     item(key = "meer_settings") {
                         MeerMenuTile(
                             title = "App-instellingen & Thema",
@@ -798,47 +781,6 @@ fun MeerScreen(
                         onHeaderCollapsedChange(usesFrostedInset && collapsed)
                     }
                 )
-            }
-        }
-    }
-
-    if (showPromoVideoDialog) {
-        Dialog(
-            onDismissRequest = { showPromoVideoDialog = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                color = Color.Black
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    AndroidView(
-                        factory = { ctx ->
-                            WebView(ctx).apply {
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.mediaPlaybackRequiresUserGesture = false
-                                webViewClient = WebViewClient()
-                                loadUrl("file:///android_asset/promo-video/index.html")
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    IconButton(
-                        onClick = { showPromoVideoDialog = false },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(16.dp)
-                            .size(48.dp)
-                            .background(Color.Black.copy(alpha = 0.6f), CircleShape)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Sluit promo video",
-                            tint = Color.White
-                        )
-                    }
-                }
             }
         }
     }

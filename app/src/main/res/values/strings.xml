@@ -5,4 +5,17 @@
     <string name="widget_homework_description">Toont je openstaande huiswerk en aankomende toetsen op je startscherm.</string>
     <string name="widget_rooster_bus_description">Toont je volgende les, lokaal en live OVapi-bustijd op één widget.</string>
     <string name="widget_jumbo_card_description">Toont je uitgesneden Jumbo Plus kaart code direct op je startscherm en opent de pas-editor.</string>
+    <string name="new_year_2027_title">Gelukkig Nieuwjaar!</string>
+    <string name="new_year_2027_message">Namens Agenda+ wensen we je een fantastisch, gezond en succesvol 2027 vol mooie cijfers en relaxte schoolweken!</string>
+    <string name="new_year_2027_tap_hint">Tik op de nachthemel voor extra vuurwerk</string>
+    <string name="new_year_2027_fireworks_cta">Vuurwerk</string>
+    <string name="new_year_2027_dismiss_cta">Op naar 2027!</string>
+    <string name="new_year_2027_close_cd">Sluit Nieuwjaar 2027 pop-up</string>
+    <string name="new_year_2027_meer_title">Gelukkig Nieuwjaar 2027!</string>
+    <string name="new_year_2027_meer_subtitle">Bekijk de nieuwjaarswensen &amp; vuurwerk opnieuw</string>
+    <string name="web_sunset_title">Agenda+ Web stopt op 1 februari 2027</string>
+    <string name="web_sunset_body">Agenda+ Web stopt met werken op 1 februari 2027 en wordt vervangen door Agenda+ voor Windows. Tot die tijd kun je nog gewoon scannen en synchroniseren.</string>
+    <string name="web_sunset_short_banner">Agenda+ Web stopt op 1 feb 2027 en wordt vervangen door Agenda+ voor Windows.</string>
+    <string name="web_sunset_scan_anyway">Toch scannen</string>
+    <string name="web_sunset_cancel">Annuleren</string>
 </resources>

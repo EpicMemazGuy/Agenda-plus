@@ -120,6 +120,7 @@ fun MeerScreen(
     onSetOfflineMode: (Boolean) -> Unit,
     onOpenTodayModifySheet: () -> Unit,
     onOpenTutorial: () -> Unit,
+    onOpenNewYear2027: () -> Unit = {},
     onOpenRawConsole: () -> Unit,
     onOpenSetupWizard: () -> Unit,
     onSetAgendaStyle: (AgendaStyle) -> Unit,
@@ -551,6 +552,17 @@ fun MeerScreen(
                             badgeText = null,
                             onClick = onOpenTutorial,
                             tag = "meer_tile_tutorial"
+                        )
+                    }
+
+                    item(key = "meer_new_year_2027") {
+                        MeerMenuTile(
+                            title = androidx.compose.ui.res.stringResource(com.example.R.string.new_year_2027_meer_title),
+                            subtitle = androidx.compose.ui.res.stringResource(com.example.R.string.new_year_2027_meer_subtitle),
+                            icon = Icons.Default.Celebration,
+                            badgeText = "2027",
+                            onClick = onOpenNewYear2027,
+                            tag = "meer_tile_new_year_2027"
                         )
                     }
 

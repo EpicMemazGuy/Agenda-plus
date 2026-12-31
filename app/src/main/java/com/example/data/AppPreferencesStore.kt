@@ -65,6 +65,12 @@ class AppPreferencesStore(context: Context) {
         prefs.edit().putBoolean(KEY_TUTORIAL_SEEN, seen).apply()
     }
 
+    fun hasSeenNewYear2027Popup(): Boolean = prefs.getBoolean(KEY_NEW_YEAR_2027_SEEN, false)
+
+    fun setNewYear2027PopupSeen(seen: Boolean) {
+        prefs.edit().putBoolean(KEY_NEW_YEAR_2027_SEEN, seen).apply()
+    }
+
     fun isNavPromptDismissed(): Boolean = prefs.getBoolean(KEY_NAV_PROMPT_DISMISSED, false)
 
     fun setNavPromptDismissed(dismissed: Boolean) {
@@ -1827,6 +1833,7 @@ class AppPreferencesStore(context: Context) {
         private const val KEY_SKIPPED_LOGIN = "skipped_login"
         private const val KEY_HAPTICS_ENABLED = "haptics_enabled"
         private const val KEY_TUTORIAL_SEEN = "tutorial_seen"
+        private const val KEY_NEW_YEAR_2027_SEEN = "new_year_2027_seen"
         private const val KEY_NAV_PROMPT_DISMISSED = "nav_prompt_dismissed"
         private const val KEY_OFFLINE_MODE_ENABLED = "offline_mode_enabled"
         private const val KEY_AGENDA_STYLE = "agenda_style"

@@ -1172,4 +1172,26 @@ class AgendaPlusV030Test {
         LessonNotesStore.deleteNote(context, textNote.id)
         assertTrue(LessonNotesStore.loadNotes(context).isEmpty())
     }
+
+    @Test
+    fun test_new_year_2027_popup_seen_once_and_web_sunset_notice() {
+        val store = AppPreferencesStore(context)
+
+        // Fresh install/update defaults to false so it pops up once
+        assertFalse(store.hasSeenNewYear2027Popup())
+
+        // After user dismisses, it stays marked seen across new store instances
+        store.setNewYear2027PopupSeen(true)
+        val reloaded = AppPreferencesStore(context)
+        assertTrue(reloaded.hasSeenNewYear2027Popup())
+
+        // Verify New Year 2027 & Agenda+ Web sunset copy
+        assertEquals("Gelukkig Nieuwjaar!", context.getString(R.string.new_year_2027_title))
+        assertTrue(context.getString(R.string.new_year_2027_message).contains("2027"))
+        val sunsetTitle = context.getString(R.string.web_sunset_title)
+        val sunsetBody = context.getString(R.string.web_sunset_body)
+        assertTrue(sunsetTitle.contains("1 februari 2027"))
+        assertTrue(sunsetBody.contains("Agenda+ voor Windows"))
+        assertTrue(sunsetBody.contains("scannen"))
+    }
 }

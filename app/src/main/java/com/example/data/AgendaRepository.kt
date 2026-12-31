@@ -173,6 +173,9 @@ class AgendaRepository(private val context: Context? = null) {
     private val _hasSeenTutorial = MutableStateFlow(prefs?.hasSeenTutorial() ?: false)
     val hasSeenTutorial: StateFlow<Boolean> = _hasSeenTutorial.asStateFlow()
 
+    private val _hasSeenNewYear2027Popup = MutableStateFlow(prefs?.hasSeenNewYear2027Popup() ?: false)
+    val hasSeenNewYear2027Popup: StateFlow<Boolean> = _hasSeenNewYear2027Popup.asStateFlow()
+
     private val _navPromptDismissed = MutableStateFlow(prefs?.isNavPromptDismissed() ?: false)
     val navPromptDismissed: StateFlow<Boolean> = _navPromptDismissed.asStateFlow()
 
@@ -456,6 +459,11 @@ class AgendaRepository(private val context: Context? = null) {
     fun markTutorialSeen() {
         _hasSeenTutorial.value = true
         prefs?.setTutorialSeen(true)
+    }
+
+    fun markNewYear2027PopupSeen() {
+        _hasSeenNewYear2027Popup.value = true
+        prefs?.setNewYear2027PopupSeen(true)
     }
 
     fun dismissNavPrompt() {

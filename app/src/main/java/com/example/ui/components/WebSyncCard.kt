@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.School
@@ -17,9 +18,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.model.AuthSession
 import com.example.model.cleanSchoolText
 import com.example.services.WebSyncStatus
@@ -42,6 +45,7 @@ fun WebSyncCard(
     val oneUiMode = isOneUi85
 
     var showPairDialog by remember { mutableStateOf(false) }
+    var showSunsetDialog by remember { mutableStateOf(false) }
 
     val resolvedSchool = session.school?.name?.cleanSchoolText() ?: "Alleen Web-sync"
 
@@ -139,9 +143,40 @@ fun WebSyncCard(
                 }
             }
 
+            Surface(
+                shape = appInnerCardShape(standard = 12.dp, nothing = 14.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
+                border = BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("web_sunset_inline_banner")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DesktopWindows,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.web_sunset_short_banner),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                }
+            }
+
             if (!syncState.isPaired) {
                 Button(
-                    onClick = { showPairDialog = true },
+                    onClick = { showSunsetDialog = true },
                     enabled = !syncState.isBusy,
                     shape = RoundedCornerShape(percent = 50),
                     colors = ButtonDefaults.buttonColors(
@@ -347,6 +382,55 @@ fun WebSyncCard(
                 )
             }
         }
+    }
+
+    if (showSunsetDialog) {
+        AlertDialog(
+            onDismissRequest = { showSunsetDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.DesktopWindows,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = {
+                Text(
+                    text = stringResource(R.string.web_sunset_title),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.web_sunset_body),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showSunsetDialog = false
+                        showPairDialog = true
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("web_sunset_scan_anyway_button")
+                ) {
+                    Text(stringResource(R.string.web_sunset_scan_anyway))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showSunsetDialog = false },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("web_sunset_cancel_button")
+                ) {
+                    Text(stringResource(R.string.web_sunset_cancel))
+                }
+            },
+            modifier = Modifier.testTag("web_sunset_notice_dialog")
+        )
     }
 
     if (showPairDialog) {

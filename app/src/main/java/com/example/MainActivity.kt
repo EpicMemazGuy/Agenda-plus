@@ -71,6 +71,7 @@ import com.example.ui.dialogs.GradeUnboxingDialog
 import com.example.ui.dialogs.InAppWebViewDialog
 import com.example.ui.dialogs.LoginDialog
 import com.example.ui.dialogs.MagisterOAuthWebViewDialog
+import com.example.ui.dialogs.NewYear2027Dialog
 import com.example.ui.dialogs.OvergangsnormSimulatorSheet
 import com.example.ui.dialogs.PomodoroTimerDialog
 import com.example.ui.dialogs.TestPrepChecklistSheet
@@ -243,6 +244,7 @@ fun AgendaPlusApp(
     val busTrackingState by viewModel.busTrackingState.collectAsStateWithLifecycle()
     val currentMeerSection by viewModel.currentMeerSection.collectAsStateWithLifecycle()
     val showTutorialDialog by viewModel.showTutorialDialog.collectAsStateWithLifecycle()
+    val showNewYear2027Dialog by viewModel.showNewYear2027Dialog.collectAsStateWithLifecycle()
     val showTodayModifySheet by viewModel.showTodayModifySheet.collectAsStateWithLifecycle()
     val activeKwtSlotForSheet by viewModel.activeKwtSlotForSheet.collectAsStateWithLifecycle()
     val isKwtSheetLoading by viewModel.isKwtSheetLoading.collectAsStateWithLifecycle()
@@ -710,6 +712,7 @@ fun AgendaPlusApp(
                             onSetOfflineMode = { viewModel.setOfflineModeEnabled(it) },
                             onOpenTodayModifySheet = { viewModel.openTodayModifySheet() },
                             onOpenTutorial = { viewModel.openTutorial() },
+                            onOpenNewYear2027 = { viewModel.openNewYear2027() },
                             onOpenRawConsole = { viewModel.openRawConsole() },
                             onOpenSetupWizard = { viewModel.reopenOnboarding() },
                             onSetAgendaStyle = { viewModel.setAgendaStyle(it) },
@@ -1016,7 +1019,11 @@ fun AgendaPlusApp(
             )
         }
 
-        if (showTutorialDialog) {
+        if (showNewYear2027Dialog && hasCompletedOnboarding) {
+            NewYear2027Dialog(
+                onDismiss = { viewModel.closeAndMarkNewYear2027Seen() }
+            )
+        } else if (showTutorialDialog) {
             TutorialDialog(
                 onDismissAndComplete = { viewModel.closeAndMarkTutorialSeen() }
             )

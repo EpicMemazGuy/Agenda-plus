@@ -96,6 +96,7 @@ class AgendaViewModel(application: Application) : AndroidViewModel(application) 
     val hasSkippedLogin: StateFlow<Boolean> = repository.hasSkippedLogin
     val hapticsEnabled: StateFlow<Boolean> = repository.hapticsEnabled
     val hasSeenTutorial: StateFlow<Boolean> = repository.hasSeenTutorial
+    val hasSeenNewYear2027Popup: StateFlow<Boolean> = repository.hasSeenNewYear2027Popup
     val navPromptDismissed: StateFlow<Boolean> = repository.navPromptDismissed
     val offlineModeEnabled: StateFlow<Boolean> = repository.offlineModeEnabled
     val isDeviceOnline: StateFlow<Boolean> = repository.isDeviceOnline
@@ -183,6 +184,9 @@ class AgendaViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _showTutorialDialog = MutableStateFlow(false)
     val showTutorialDialog: StateFlow<Boolean> = _showTutorialDialog.asStateFlow()
+
+    private val _showNewYear2027Dialog = MutableStateFlow(!repository.hasSeenNewYear2027Popup.value)
+    val showNewYear2027Dialog: StateFlow<Boolean> = _showNewYear2027Dialog.asStateFlow()
 
     private val _showTodayModifySheet = MutableStateFlow(false)
     val showTodayModifySheet: StateFlow<Boolean> = _showTodayModifySheet.asStateFlow()
@@ -329,6 +333,15 @@ class AgendaViewModel(application: Application) : AndroidViewModel(application) 
     fun closeAndMarkTutorialSeen() {
         _showTutorialDialog.value = false
         repository.markTutorialSeen()
+    }
+
+    fun openNewYear2027() {
+        _showNewYear2027Dialog.value = true
+    }
+
+    fun closeAndMarkNewYear2027Seen() {
+        _showNewYear2027Dialog.value = false
+        repository.markNewYear2027PopupSeen()
     }
 
     fun openTodayModifySheet() {
